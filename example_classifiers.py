@@ -76,6 +76,8 @@ def cross_validate_models(models, dataset):
             "zbalansowana_odchylenie": balanced.std(),
             "czas_walidacji_s": model_time,
         })
+    print("  trafność = poprawnie sklasyfikowane / wszystkie; trafność zbalansowana = średnia z trafności\n"
+          "  w każdej klasie osobno (nie premiuje odgadywania klasy częstszej)")
     return summary_rows, fold_rows
 
 
@@ -128,9 +130,9 @@ def main():
 
     if PROFILE:
         print(f"\nPROFIL uczenia EDRL-MD – {PROFILE_TOP} funkcji z najdłuższym czasem łącznym (cumtime):")
-        # Kolumny: ncalls – liczba wywołań, tottime – czas w samej funkcji, cumtime – czas razem
-        # z wywoływanymi funkcjami (dlatego funkcje nadrzędne są na górze), percall – czas / ncalls.
         pstats.Stats(profiler).sort_stats("cumulative").print_stats(PROFILE_TOP)
+        print("Kolumny: ncalls – liczba wywołań, tottime – czas w samej funkcji, cumtime – czas razem z\n"
+              "wywoływanymi funkcjami (dlatego funkcje nadrzędne są na górze), percall – czas / ncalls.")
 
 
 if __name__ == "__main__":
