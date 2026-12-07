@@ -36,7 +36,7 @@ Domyślne parametry (tabela 6.2 w [1]) są w `edrl_md/settings.py`.
 | Skrypt | Co robi | Czas |
 |---|---|---|
 | `experiment_reference.py` | odtworzenie eksperymentu z rozdz. 6 w [1]: dobór α i R_MAX, 10×CV-10, N_TERM = 2000, klasyfikatory porównawcze na tych samych foldach, porównanie z wynikami referencyjnymi | kilka–kilkanaście godzin na zbiór |
-| `example_classifiers.py` | szybkie porównanie klasyfikatorów (CV-10, N_TERM = 100) + test Friedmana | kilka minut |
+| `example_classifiers.py` | szybkie porównanie klasyfikatorów (CV-10, N_TERM = 100) | kilka minut |
 | `example_evolution.py` | ewolucja krok po kroku: operatory, selekcja, model elitarny, przycinanie | ok. minuty |
 
 Wyniki zapisują się w `results/<data_godzina>_<skrypt>/` (CSV dla Excela i pliki tekstowe).
@@ -69,7 +69,7 @@ powtarzalność przy tym samym ziarnie, a także zgodność zbiorów w `data/` z
 
 ```
 edrl_md/        algorytm: reguła, zbiór reguł, operatory, ewolucja (DEAP), klasyfikator, dane
-baselines/      klasyfikatory porównawcze: większościowy, losowy, CART, RIPPER, FIGS
+baselines/      klasyfikatory porównawcze: losowy, CART, RIPPER, FIGS
 data/           zbiory german (wersja liczbowa) i heart-statlog (ARFF)
 tests/          testy jednostkowe (pytest)
 reporting.py    zapis wyników do results/
@@ -103,4 +103,6 @@ Numery wzorów, algorytmów i tabel w komentarzach kodu odnoszą się do:
 
 ## Licencja
 
-*(uzupełnić)*
+Kod: licencja MIT – patrz plik `LICENSE`.
+
+Dane w `data/`: CC BY 4.0, zgodnie z UCI Machine Learning Repository (szczegóły w sekcji „Dane”).

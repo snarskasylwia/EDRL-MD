@@ -1,20 +1,10 @@
-"""Szybkie porównanie klasyfikatorów (CV-10, N_TERM = 100, stałe α) na kilku zbiorach + test Friedmana.
-
-Narzędzie robocze (kilka minut). Pełne odtworzenie eksperymentu referencyjnego – experiment_reference.py.
-"""
+"""Szybkie porównanie klasyfikatorów (CV-10, N_TERM = 100, stałe α) na kilku zbiorach."""
 
 import cProfile
 import os
 import pstats
 import time
-import warnings
 
-QUIET_WARNING = "Unable to find acceptable character detection dependency"
-warnings.filterwarnings("ignore", message=QUIET_WARNING)
-os.environ["PYTHONWARNINGS"] = "ignore:" + QUIET_WARNING
-
-import pandas as pd
-from scipy.stats import friedmanchisquare
 from sklearn.model_selection import StratifiedKFold, cross_validate
 from baselines.models import make_baseline_models
 from edrl_md import EDRLMDClassifier
@@ -87,39 +77,6 @@ def cross_validate_models(models, dataset):
     return summary_rows, fold_rows
 
 
-def friedman_test(results_by_dataset, measure):
-    """Rangi metod na każdym zbiorze, średnie rangi i p testu Friedmana dla jednej miary."""
-    table_rows = {}
-    for dataset, summary_rows in results_by_dataset.items():
-        values = {}
-        for row in summary_rows:
-            values[row["klasyfikator"]] = row[measure]
-        table_rows[dataset] = values
-    table = pd.DataFrame.from_dict(table_rows, orient="index")
-
-    ranks = table.rank(axis=1, ascending=False)
-
-    columns = []
-    for name in table.columns:
-        columns.append(table[name])
-    statistic, p = friedmanchisquare(*columns)
-
-    rank_rows = []
-    for name in table.columns:
-        row = {"klasyfikator": name}
-        for dataset in table.index:
-            row[dataset] = ranks.loc[dataset, name]
-        row["srednia_ranga"] = ranks[name].mean()
-        rank_rows.append(row)
-    rank_rows = sorted(rank_rows, key=get_average_rank)
-    return rank_rows, p
-
-
-def get_average_rank(row):
-    """Klucz sortowania: średnia ranga."""
-    return row["srednia_ranga"]
-
-
 def run_dataset(dataset_name, run_folder, profiler):
     """Walidacja, reguły EDRL-MD z całego zbioru i zapis wyników jednego zbioru."""
     print("\n" + "#" * 79)
@@ -148,25 +105,6 @@ def run_dataset(dataset_name, run_folder, profiler):
     save_table(summary_rows, dataset_folder, "wyniki_podsumowanie.csv")
     save_table(fold_rows, dataset_folder, "wyniki_foldy.csv")
     save_text(edrl_md_model.describe_rules() + "\n", dataset_folder, "reguly_edrl_md.txt")
-    return summary_rows
-
-
-def run_friedman(results_by_dataset, run_folder):
-    """Test Friedmana dla obu miar; wypisuje i zapisuje rangi."""
-    print("\n" + "#" * 79)
-    print(f"# TEST FRIEDMANA – {len(results_by_dataset)} zbiory: {', '.join(results_by_dataset)}")
-    print("#" * 79)
-    for measure, label in [("zbalansowana_srednia", "trafność zbalansowana"), ("trafnosc_srednia", "trafność")]:
-        rank_rows, p = friedman_test(results_by_dataset, measure)
-        print(f"\n{label} – średnie rangi (1 = najlepsza), p = {p:.4f}:")
-        for row in rank_rows:
-            print(f"  {row['klasyfikator']:<25} {row['srednia_ranga']:.2f}")
-        if p < 0.05:
-            print("  -> różnice ISTOTNE statystycznie (p < 0.05)")
-        else:
-            print("  -> różnice NIEistotne (p ≥ 0.05) – mogą być przypadkowe")
-        save_table(rank_rows, run_folder, f"friedman_{measure}.csv")
-        save_text(f"p = {p}\n", run_folder, f"friedman_{measure}_p.txt")
 
 
 def main():
@@ -178,11 +116,9 @@ def main():
 
     profiler = cProfile.Profile()
 
-    results_by_dataset = {}
     for dataset_name in DATASETS:
-        results_by_dataset[dataset_name] = run_dataset(dataset_name, run_folder, profiler)
+        run_dataset(dataset_name, run_folder, profiler)
 
-    run_friedman(results_by_dataset, run_folder)
     print(f"\nWyniki zapisane w folderze: {run_folder}")
 
     total_time = time.perf_counter() - start_time

@@ -1,1 +1,1 @@
-from baselines.classifiers import MajorityClassifier, RandomClassifier
+from baselines.classifiers import RandomClassifier

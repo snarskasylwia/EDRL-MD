@@ -2,10 +2,6 @@
 
 Pokolenie: selekcja (skalowanie liniowe + ruletka) -> rekombinacja -> ocena -> model elitarny.
 Stop: brak poprawy najlepszej oceny przez N_TERM pokoleń.
-
-Z DEAP korzystamy dla klasy osobnika (creator), toolboxa, HallOfFame, Statistics i Logbook.
-Losowanie odbywa się wyłącznie przez przekazany generator numpy (a nie moduł random,
-z którego korzystają funkcje DEAP), dzięki czemu ten sam SEED daje ten sam wynik.
 """
 
 from dataclasses import dataclass
@@ -38,7 +34,6 @@ def clone_individual(individual):
     return copy
 
 
-# Domyślny clone DEAP (deepcopy) zajmował ok. 80% czasu ewolucji.
 toolbox.register("clone", clone_individual)
 
 

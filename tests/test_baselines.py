@@ -2,15 +2,18 @@
 
 import numpy as np
 
-from baselines.classifiers import MajorityClassifier
+from baselines.classifiers import RandomClassifier
 from baselines.rule_learners import CartClassifier, RipperClassifier
 from edrl_md.data import load_dataset
 
 
-def test_majority_predicts_most_frequent_class():
-    model = MajorityClassifier().fit(np.zeros((3, 1)), ["good", "bad", "good"])
-    assert model.predict(np.zeros((2, 1))).tolist() == ["good", "good"]
-    assert model.complexity() == (None, None)
+def test_random_is_repeatable_and_uses_known_classes():
+    X, y = np.zeros((4, 1)), ["good", "bad", "good", "bad"]
+    first = RandomClassifier(random_state=1).fit(X, y).predict(np.zeros((20, 1)))
+    second = RandomClassifier(random_state=1).fit(X, y).predict(np.zeros((20, 1)))
+    assert first.tolist() == second.tolist()  # to samo ziarno -> te same losowania
+    assert set(first) <= {"good", "bad"}
+    assert RandomClassifier().complexity() == (None, None)
 
 
 def test_cart_stump_has_two_rules():

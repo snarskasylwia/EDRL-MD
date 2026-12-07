@@ -5,4 +5,5 @@ scikit-learn
 deap
 wittgenstein
 imodels
+charset-normalizer
 pytest
