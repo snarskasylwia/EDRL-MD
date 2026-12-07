@@ -1,4 +1,4 @@
-from edrl_md.classifier import EDRLMDClassifier, determine_rule_order
+from edrl_md.classifier import EDRLMDClassifier, determine_rule_order, rule_statistics
 from edrl_md.data import Dataset, load_arff, load_dataset, load_openml, prepare_features
 from edrl_md.evolution import (
     EvolutionData,

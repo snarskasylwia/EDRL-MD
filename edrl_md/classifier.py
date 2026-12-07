@@ -115,12 +115,18 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
             predictions.append(self._classify_example(example))
         return np.array(predictions)
 
-    def describe_rules(self):
-        """Reguły w kolejności sprawdzania; ostatnia linia – klasa domyślna."""
+    def describe_rules(self, X=None, y=None):
+        """Reguły w kolejności sprawdzania; ostatnia linia – klasa domyślna.
+
+        Z danymi (X, y) – pod każdą regułą statystyki jak w Dodatku A rozprawy (rule_statistics).
+        """
         check_is_fitted(self)
         lines = []
         for number in range(len(self.rules_)):
-            lines.append(f"{number + 1:>3}. {self.rules_[number].describe()}")
+            rule = self.rules_[number]
+            lines.append(f"{number + 1:>3}. {rule.describe()}")
+            if X is not None:
+                lines.append("     " + describe_statistics(rule_statistics(rule.covers(X), y, rule.target_class)))
         lines.append(f"     w przeciwnym razie → {self.default_class_}")
         return "\n".join(lines)
 
@@ -165,6 +171,33 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         """Najczęstsza etykieta (remis – pierwsza alfabetycznie)."""
         classes, counts = np.unique(labels, return_counts=True)
         return classes[np.argmax(counts)]
+
+
+def rule_statistics(covered, y, target_class):
+    """Statystyki reguły jak w Dodatku A rozprawy: pos, neg, czułość, swoistość, skuteczność.
+
+    Reguła liczona osobno na całych danych; skuteczność = (pos + niepokryte przykłady innych klas) / wszystkie.
+    """
+    y = np.asarray(y)
+    is_target = y == target_class
+    pos = int(np.sum(covered & is_target))
+    neg = int(np.sum(covered & ~is_target))
+    n_target = int(np.sum(is_target))
+    n_other = len(y) - n_target
+    return {
+        "pos": pos,
+        "neg": neg,
+        "sensitivity": pos / n_target,
+        "specificity": 1 - neg / n_other,
+        "effectiveness": (pos + n_other - neg) / len(y),
+    }
+
+
+def describe_statistics(statistics):
+    """Statystyki reguły jako jedna linia tekstu."""
+    return (f"pokrywa {statistics['pos']} przykładów swojej klasy i {statistics['neg']} innej; "
+            f"czułość {statistics['sensitivity']:.2%}, swoistość {statistics['specificity']:.2%}, "
+            f"skuteczność {statistics['effectiveness']:.2%}")
 
 
 def determine_rule_order(rules, X, y):

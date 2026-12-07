@@ -292,6 +292,8 @@ def main():
     if PROFILE:
         profiler.disable()
         print(f"\nPROFIL – {PROFILE_TOP} funkcji z najdłuższym czasem łącznym (cumtime):")
+        # Kolumny: ncalls – liczba wywołań, tottime – czas w samej funkcji, cumtime – czas razem
+        # z wywoływanymi funkcjami (dlatego funkcje nadrzędne są na górze), percall – czas / ncalls.
         pstats.Stats(profiler).sort_stats("cumulative").print_stats(PROFILE_TOP)
 
 

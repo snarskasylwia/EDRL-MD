@@ -5,7 +5,7 @@ import pytest
 from sklearn.model_selection import cross_val_score
 
 from conftest import make_rule
-from edrl_md import EDRLMDClassifier, determine_rule_order
+from edrl_md import EDRLMDClassifier, determine_rule_order, rule_statistics
 from edrl_md.data import load_dataset
 
 
@@ -54,3 +54,16 @@ def test_rule_order_from_docstring_example(example):
     d = make_rule(attributes, "bad", lower=1, upper=2, purpose=["radio/tv"])  # 18 < duration < 54 ∧ radio/tv → bad
     ordered = determine_rule_order([b, a, c, d], example["X"], example["y"])
     assert ordered == [a, c, d, b]
+
+
+def test_rule_statistics_match_reference_example():
+    # german, reguła A.2 R2 z rozprawy: 700 good, 300 bad; pokrywa 335 good i 41 bad
+    y = np.array(["good"] * 700 + ["bad"] * 300)
+    covered = np.zeros(1000, dtype=bool)
+    covered[:335] = True        # 335 pokrytych „good”
+    covered[700:741] = True     # 41 pokrytych „bad”
+    statistics = rule_statistics(covered, y, "good")
+    assert (statistics["pos"], statistics["neg"]) == (335, 41)
+    assert round(statistics["sensitivity"] * 100, 2) == 47.86
+    assert round(statistics["specificity"] * 100, 2) == 86.33
+    assert round(statistics["effectiveness"] * 100, 2) == 59.40

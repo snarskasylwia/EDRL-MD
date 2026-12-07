@@ -24,6 +24,8 @@ PROFILE_TOP = 15
 ALPHA = 0.001
 N_TERM = 100
 
+# trafność = poprawne / wszystkie; trafność zbalansowana = średnia trafności w każdej klasie
+# osobno (nie premiuje odgadywania klasy częstszej).
 SCORING = ["accuracy", "balanced_accuracy"]
 
 
@@ -98,13 +100,13 @@ def run_dataset(dataset_name, run_folder, profiler):
     if PROFILE:
         profiler.disable()
     print(f"\nReguły EDRL-MD (cały zbiór, uczenie trwało {fit_time:.1f} s), w kolejności sprawdzania:")
-    print(edrl_md_model.describe_rules())
+    print(edrl_md_model.describe_rules(dataset.X, dataset.y))
 
     dataset_folder = os.path.join(run_folder, dataset_name)
     os.makedirs(dataset_folder, exist_ok=True)
     save_table(summary_rows, dataset_folder, "wyniki_podsumowanie.csv")
     save_table(fold_rows, dataset_folder, "wyniki_foldy.csv")
-    save_text(edrl_md_model.describe_rules() + "\n", dataset_folder, "reguly_edrl_md.txt")
+    save_text(edrl_md_model.describe_rules(dataset.X, dataset.y) + "\n", dataset_folder, "reguly_edrl_md.txt")
 
 
 def main():
@@ -126,6 +128,8 @@ def main():
 
     if PROFILE:
         print(f"\nPROFIL uczenia EDRL-MD – {PROFILE_TOP} funkcji z najdłuższym czasem łącznym (cumtime):")
+        # Kolumny: ncalls – liczba wywołań, tottime – czas w samej funkcji, cumtime – czas razem
+        # z wywoływanymi funkcjami (dlatego funkcje nadrzędne są na górze), percall – czas / ncalls.
         pstats.Stats(profiler).sort_stats("cumulative").print_stats(PROFILE_TOP)
 
 

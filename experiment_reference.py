@@ -186,12 +186,12 @@ def run_dataset(dataset_name, run_folder, start_time):
     best = find_best(grid_rows)
     best_model = make_edrl_md(best["alpha"], best["R_MAX"], dataset, N_TERM).fit(dataset.X, dataset.y)
     n_rules, n_tests = best_model.complexity()
-    save_text(best_model.describe_rules() + "\n", dataset_folder, "reguly_edrl_md.txt")
+    save_text(best_model.describe_rules(dataset.X, dataset.y) + "\n", dataset_folder, "reguly_edrl_md.txt")
 
     comparison = compare_with_reference(dataset_name, best, n_rules, n_tests)
     print("\n" + comparison)
     print("  Reguły EDRL-MD (cały zbiór, najlepsza para):")
-    print(best_model.describe_rules())
+    print(best_model.describe_rules(dataset.X, dataset.y))
     save_text(comparison, dataset_folder, "porownanie_z_rozprawa.txt")
 
     reference = REFERENCE_RESULTS[dataset_name]

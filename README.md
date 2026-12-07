@@ -48,7 +48,7 @@ Zbioru diabetes nie ma w repozytorium – patrz „Dane”.
 python -m pytest
 ```
 
-34 testy jednostkowe (kilka sekund; test zbioru diabetes jest pomijany, gdy brak pliku): reguły i pokrycie, ocena f, operatory, skalowanie i ruletka,
+35 testów jednostkowych (kilka sekund; test zbioru diabetes jest pomijany, gdy brak pliku): reguły i pokrycie, ocena f, operatory, skalowanie i ruletka,
 powtarzalność przy tym samym ziarnie, a także zgodność zbiorów w `data/` z rozprawą
 (reguły z Dodatku A dają na tych danych dokładnie te same liczby pokrytych przykładów).
 
