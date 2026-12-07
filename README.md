@@ -1,7 +1,7 @@
 # EDRL-MD w Pythonie
 
 Implementacja algorytmu EDRL-MD – ewolucyjnej indukcji reguł decyzyjnych – w interfejsie
-scikit-learn (`fit` / `predict`), wraz z odtworzeniem eksperymentu z rozprawy doktorskiej prof. Kwedlo
+scikit-learn (`fit` / `predict`), wraz z odtworzeniem eksperymentu z rozprawy doktorskiej prof. Kwedlo (2003)
 i porównaniem z innymi klasyfikatorami regułowymi (CART, RIPPER, FIGS).
 
 Projekt jest częścią badań nad federacyjnym uczeniem reguł decyzyjnych.
