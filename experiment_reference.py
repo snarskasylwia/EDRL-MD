@@ -1,14 +1,14 @@
-"""Odtworzenie eksperymentu referencyjnego (rozdz. 6 [1]) na kilku zbiorach, ze wszystkimi klasyfikatorami.
+"""Odtworzenie eksperymentu z rozprawy doktorskiej prof. Kwedlo (rozdz. 6) na kilku zbiorach, ze wszystkimi klasyfikatorami.
 
 Dla każdego zbioru:
   1. klasyfikatory porównawcze – 10×CV-10, ustawienia domyślne bibliotek,
   2. EDRL-MD – siatka (α, R_MAX), każda para 10×CV-10 na tych samych podziałach; wybór
      pary z najmniejszym błędem; złożoność z modelu uczonego na całym zbiorze,
-  3. reguły modeli uczonych na całym zbiorze i porównanie z wynikami referencyjnymi.
+  3. reguły modeli uczonych na całym zbiorze i porównanie z wynikami z rozprawy.
 Wyniki: results/<data_godzina>_experiment_reference/.
 
 Parametry EDRL-MD – edrl_md/settings.py (tabela 6.2), N_TERM = 2000. Dokładne wartości
-α i R_MAX oraz podziały na foldy z publikacji referencyjnej nie są znane, więc wyniki mogą
+α i R_MAX oraz podziały na foldy z rozprawy nie są znane, więc wyniki mogą
 różnić się o zmienność losową.
 """
 
@@ -24,10 +24,10 @@ from edrl_md.data import load_dataset
 from edrl_md.settings import N_TERM, SEED
 from reporting import create_run_folder, save_settings, save_table, save_text
 
-# Zbiory z rozdz. 6 [1] w tych samych wersjach (pliki w data/).
+# Zbiory z rozdz. 6 w tych samych wersjach (pliki w data/).
 DATASETS = ["heart-statlog", "diabetes", "german"]
 
-# Wyniki EDRL-MD z publikacji referencyjnej (eksperymenty bez macierzy strat).
+# Wyniki EDRL-MD z rozprawy doktorskiej prof. Kwedlo (eksperymenty bez macierzy strat).
 REFERENCE_RESULTS = {
     "german": {"error": 0.256, "std": 0.015, "rules": 3, "tests": 8, "source": "tab. 6.6 i 6.7, s. 117–118"},
     "heart-statlog": {"error": 0.203, "std": 0.015, "rules": 4, "tests": 9, "source": "tab. 6.11 i 6.12, s. 120"},
@@ -149,14 +149,14 @@ def run_baselines(dataset, folds, dataset_folder):
 
 
 def compare_with_reference(dataset_name, best, n_rules, n_tests):
-    """Tekst porównania najlepszego EDRL-MD z wynikiem referencyjnym."""
+    """Tekst porównania najlepszego EDRL-MD z wynikiem z rozprawy doktorskiej prof. Kwedlo."""
     reference = REFERENCE_RESULTS[dataset_name]
     return (
-        f"Zbiór: {dataset_name}   (punkt odniesienia: {reference['source']})\n"
+        f"Zbiór: {dataset_name}   (rozprawa doktorska prof. Kwedlo: {reference['source']})\n"
         f"Najlepsza para EDRL-MD: α = {best['alpha']}, R_MAX = {int(best['R_MAX'])}\n\n"
         f"{'':<16} {'błąd':<18} {'reguły':<8} testy\n"
         f"{'nowy kod':<16} {best['blad_sredni']:.3f} ± {best['blad_odchylenie']:.3f}     {n_rules:<8} {n_tests}\n"
-        f"{'referencyjny':<16} {reference['error']:.3f} ± {reference['std']:.3f}     "
+        f"{'rozprawa':<16} {reference['error']:.3f} ± {reference['std']:.3f}     "
         f"{reference['rules']:<8} {reference['tests']}\n"
     )
 
@@ -192,11 +192,11 @@ def run_dataset(dataset_name, run_folder, start_time):
     print("\n" + comparison)
     print("  Reguły EDRL-MD (cały zbiór, najlepsza para):")
     print(best_model.describe_rules())
-    save_text(comparison, dataset_folder, "porownanie_z_referencja.txt")
+    save_text(comparison, dataset_folder, "porownanie_z_rozprawa.txt")
 
     reference = REFERENCE_RESULTS[dataset_name]
     rows = [
-        summary_row(dataset_name, "EDRL-MD (referencyjny)", reference["error"], reference["std"],
+        summary_row(dataset_name, "EDRL-MD (rozprawa prof. Kwedlo)", reference["error"], reference["std"],
                     reference["rules"], reference["tests"]),
         summary_row(dataset_name, "EDRL-MD (nowy kod)", best["blad_sredni"], best["blad_odchylenie"],
                     n_rules, n_tests),

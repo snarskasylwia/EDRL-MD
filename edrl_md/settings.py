@@ -1,12 +1,12 @@
 """Domyślne parametry EDRL-MD w jednym miejscu.
 
-Wartości z tabeli 6.2 publikacji referencyjnej [1]. Skrypty nadpisują u siebie tylko to,
+Wartości z tabeli 6.2 rozprawy doktorskiej prof. Kwedlo. Skrypty nadpisują u siebie tylko to,
 co celowo zmieniają (np. krótszy N_TERM w szybkich testach).
 """
 
 from dataclasses import dataclass
 
-# Tabela 6.2 [1]
+# Tabela 6.2
 POPULATION_SIZE = 50
 P_INSERT_REMOVE = 0.7
 P_DROP = 0.05
