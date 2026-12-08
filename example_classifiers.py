@@ -25,7 +25,7 @@ ALPHA = 0.001
 N_TERM = 100
 
 # trafność = poprawne / wszystkie; trafność zbalansowana = średnia trafności w każdej klasie
-# osobno (nie premiuje odgadywania klasy częstszej).
+# osobno.
 SCORING = ["accuracy", "balanced_accuracy"]
 
 
@@ -77,7 +77,7 @@ def cross_validate_models(models, dataset):
             "czas_walidacji_s": model_time,
         })
     print("  trafność = poprawnie sklasyfikowane / wszystkie; trafność zbalansowana = średnia z trafności\n"
-          "  w każdej klasie osobno (nie premiuje odgadywania klasy częstszej)")
+          "  w każdej klasie osobno")
     return summary_rows, fold_rows
 
 

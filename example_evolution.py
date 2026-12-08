@@ -29,7 +29,6 @@ from edrl_md.rule_set import count_covered, prune_rule_set
 from edrl_md.settings import C_MAX, MAX_RULES, POPULATION_SIZE, SEED, TAU, EvolutionSettings
 from reporting import create_run_folder, save_settings, save_table, save_text
 
-# Pokaz na german z data/ (działa bez internetu).
 DATASET = "german"
 TARGET_CLASS = "good"
 # Stałe α i krótszy stop niż w eksperymencie (reszta – edrl_md/settings.py).
