@@ -38,7 +38,7 @@ def fitness(rule_set, X, is_positive, alpha):
 
     Pr = (pos + NEG − neg) / (POS + NEG), Compl = L(RS) / N + 1 (N – liczba kolumn).
     """
-    all_positive = sum(is_positive)
+    all_positive = int(np.count_nonzero(is_positive))
     all_negative = len(is_positive) - all_positive
 
     pos, neg = count_covered(rule_set, X, is_positive)

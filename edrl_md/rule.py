@@ -80,25 +80,31 @@ class Rule:
 
     Kolumna liczbowa i: test lower[i] < x < upper[i] (numery progów; 0 i ostatni = brak ograniczenia).
     Kolumna nominalna i: flags[i] – które wartości są dozwolone (same True = brak testu).
+    lower, upper, flags podaje tylko copy(); bez nich reguła startuje bez testów.
     """
 
-    def __init__(self, attributes, target_class):
+    def __init__(self, attributes, target_class, lower=None, upper=None, flags=None):
         self.attributes = attributes
         self.target_class = target_class
 
-        self.lower = []
-        self.upper = []
-        self.flags = []
+        if lower is not None:
+            self.lower = lower
+            self.upper = upper
+            self.flags = flags
+            return
 
-        for attribute in attributes:
+        # listy od razu w docelowej długości – jedna alokacja zamiast append po elemencie
+        n_columns = len(attributes)
+        self.lower = [None] * n_columns
+        self.upper = [None] * n_columns
+        self.flags = [None] * n_columns
+        for i in range(n_columns):
+            attribute = attributes[i]
             if attribute.is_numeric():
-                self.lower.append(0)
-                self.upper.append(len(attribute.thresholds) - 1)
-                self.flags.append(None)
+                self.lower[i] = 0
+                self.upper[i] = len(attribute.thresholds) - 1
             else:
-                self.lower.append(None)
-                self.upper.append(None)
-                self.flags.append([True] * len(attribute.values))
+                self.flags[i] = [True] * len(attribute.values)
 
     def numeric_bounds(self, i):
         """Wartości progów (dolny, górny) kolumny liczbowej i."""
@@ -114,9 +120,13 @@ class Rule:
         return self.upper[i] < len(self.attributes[i].thresholds) - 1
 
     def has_test(self, i):
-        """True, jeśli reguła ma jakikolwiek warunek na kolumnie i."""
-        if self.attributes[i].is_numeric():
-            return self.has_lower_bound(i) or self.has_upper_bound(i)
+        """True, jeśli reguła ma jakikolwiek warunek na kolumnie i.
+
+        Progi sprawdzane wprost (bez wywołań pomocniczych) – funkcja jest wołana miliony razy.
+        """
+        thresholds = self.attributes[i].thresholds
+        if thresholds is not None:
+            return self.lower[i] > 0 or self.upper[i] < len(thresholds) - 1
         return False in self.flags[i]
 
     def covers_example(self, example):
@@ -150,15 +160,18 @@ class Rule:
 
             if self.attributes[i].is_numeric():
                 low, high = self.numeric_bounds(i)
-                passes = (column > low) & (column < high)
+                # operacje w miejscu (&=, |=) – mniej tymczasowych tablic
+                passes = column > low
+                passes &= column < high
             else:
                 flags = np.array(self.flags[i])
-                # NaN zastępujemy dowolnym kodem – i tak pomijamy go w `passes | missing`
+                # NaN zastępujemy dowolnym kodem – i tak pomijamy go w `passes |= missing`
                 codes = np.where(missing, 0, column).astype(int)
                 passes = flags[codes]
 
             # brak wartości nie blokuje pokrycia
-            covered &= passes | missing
+            passes |= missing
+            covered &= passes
 
         return covered
 
@@ -181,19 +194,13 @@ class Rule:
         """Niezależna kopia progów i flag; opisy kolumn (niezmienne) są współdzielone.
 
         Znacznie szybsze niż copy.deepcopy, które kopiowałoby też opisy kolumn.
+        Gotowe kopie list trafiają do Rule(...), więc __init__ nie buduje list domyślnych.
         """
-        new_rule = Rule(self.attributes, self.target_class)
-
-        new_rule.lower = list(self.lower)
-        new_rule.upper = list(self.upper)
-
-        new_rule.flags = []
-        for flags in self.flags:
-            if flags is None:
-                new_rule.flags.append(None)
-            else:
-                new_rule.flags.append(list(flags))
-        return new_rule
+        copied_flags = [None] * len(self.flags)
+        for i in range(len(self.flags)):
+            if self.flags[i] is not None:
+                copied_flags[i] = list(self.flags[i])
+        return Rule(self.attributes, self.target_class, list(self.lower), list(self.upper), copied_flags)
 
     def describe(self):
         """Zapis tekstowy, np. „duration < 18 ∧ purpose = radio/tv → good”."""

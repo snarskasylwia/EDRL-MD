@@ -1,6 +1,6 @@
 """Domyślne parametry EDRL-MD w jednym miejscu.
 
-Wartości z tabeli 6.2 rozprawy doktorskiej prof. Kwedlo (2003). Skrypty nadpisują u siebie tylko to,
+Wartości z tabeli 6.2 rozprawy doktorskiej dr hab. inż. Kwedlo (2003). Skrypty nadpisują u siebie tylko to,
 co celowo zmieniają (np. krótszy N_TERM w szybkich testach).
 """
 
