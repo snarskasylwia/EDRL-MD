@@ -28,8 +28,8 @@ class RuleSet:
 def count_covered(rule_set, X, is_positive):
     """Liczba pokrytych przykładów pozytywnych i negatywnych: (pos, neg)."""
     covered = rule_set.covers(X)
-    pos = int(np.sum(covered & is_positive))
-    neg = int(np.sum(covered & ~is_positive))
+    pos = int(np.count_nonzero(covered & is_positive))
+    neg = int(np.count_nonzero(covered & ~is_positive))
     return pos, neg
 
 

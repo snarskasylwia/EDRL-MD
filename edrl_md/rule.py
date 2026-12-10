@@ -12,6 +12,8 @@ TWO_SIDED_TEST_WEIGHT = 1
 ONE_SIDED_TEST_WEIGHT = 0.5
 NOMINAL_TEST_WEIGHT = 1
 
+last_missing = None
+
 
 def compute_boundary_thresholds(values, is_positive):
     """Progi graniczne kolumny liczbowej: środki między kolejnymi wartościami, przy których zmienia się klasa.
@@ -50,6 +52,18 @@ def compute_boundary_thresholds(values, is_positive):
     return thresholds
 
 
+def missing_values(X):
+    """Braki danych (NaN) tabeli X: (maska braków, czy kolumna ma braki); liczone raz dla danego obiektu X."""
+    global last_missing
+    if last_missing is not None and last_missing[0] is X:
+        return last_missing[1], last_missing[2]
+
+    missing = np.isnan(X)
+    column_has_missing = missing.any(axis=0)
+    last_missing = (X, missing, column_has_missing)
+    return missing, column_has_missing
+
+
 class Attribute:
     """Opis kolumny: nazwa i progi (kolumna liczbowa) albo lista wartości (nominalna)."""
 
@@ -80,17 +94,26 @@ class Rule:
 
     Kolumna liczbowa i: test lower[i] < x < upper[i] (numery progów; 0 i ostatni = brak ograniczenia).
     Kolumna nominalna i: flags[i] – które wartości są dozwolone (same True = brak testu).
-    lower, upper, flags podaje tylko copy(); bez nich reguła startuje bez testów.
+    lower, upper, flags, nominal_columns podaje tylko copy(); bez nich reguła startuje bez testów.
+    nominal_columns – numery kolumn nominalnych; tylko one mają flagi (w liczbowych flags[i] = None).
+
+    Pokrycie i waga złożoności są zapamiętywane z odciskiem reguły (fingerprint); zmiana progów
+    lub flag zmienia odcisk, więc operatory nie muszą niczego kasować.
     """
 
-    def __init__(self, attributes, target_class, lower=None, upper=None, flags=None):
+    def __init__(self, attributes, target_class, lower=None, upper=None, flags=None, nominal_columns=None):
         self.attributes = attributes
         self.target_class = target_class
+
+        # zapamiętane wyniki: pokrycie (X, odcisk, maska), waga (odcisk, waga)
+        self.covers_cache = None
+        self.weight_cache = None
 
         if lower is not None:
             self.lower = lower
             self.upper = upper
             self.flags = flags
+            self.nominal_columns = nominal_columns
             return
 
         # listy od razu w docelowej długości – jedna alokacja zamiast append po elemencie
@@ -98,6 +121,7 @@ class Rule:
         self.lower = [None] * n_columns
         self.upper = [None] * n_columns
         self.flags = [None] * n_columns
+        self.nominal_columns = []
         for i in range(n_columns):
             attribute = attributes[i]
             if attribute.is_numeric():
@@ -105,6 +129,7 @@ class Rule:
                 self.upper[i] = len(attribute.thresholds) - 1
             else:
                 self.flags[i] = [True] * len(attribute.values)
+                self.nominal_columns.append(i)
 
     def numeric_bounds(self, i):
         """Wartości progów (dolny, górny) kolumny liczbowej i."""
@@ -147,16 +172,37 @@ class Rule:
 
         return True
 
+    def fingerprint(self):
+        """Odcisk reguły: kopia progów i flag kolumn nominalnych jako krotki."""
+        flags = []
+        for i in self.nominal_columns:
+            flags.append(tuple(self.flags[i]))
+        return tuple(self.lower), tuple(self.upper), tuple(flags)
+
     def covers(self, X):
+        """Pokrycie X; z pamięci, jeśli X i odcisk się nie zmieniły. Maska tylko do odczytu."""
+        key = self.fingerprint()
+        if self.covers_cache is not None:
+            cached_X, cached_key, cached_mask = self.covers_cache
+            if cached_X is X and cached_key == key:
+                return cached_mask
+
+        mask = self.compute_covers(X)
+        mask.flags.writeable = False
+        self.covers_cache = (X, key, mask)
+        return mask
+
+    def compute_covers(self, X):
         """Pokrycie wszystkich wierszy X naraz (wektorowo, numpy); zwraca tablicę True/False."""
         covered = np.ones(len(X), dtype=bool)
+        missing_all, column_has_missing = missing_values(X)
 
         for i in range(len(self.attributes)):
             if not self.has_test(i):
                 continue
 
             column = X[:, i]
-            missing = np.isnan(column)
+            missing = missing_all[:, i]
 
             if self.attributes[i].is_numeric():
                 low, high = self.numeric_bounds(i)
@@ -170,12 +216,23 @@ class Rule:
                 passes = flags[codes]
 
             # brak wartości nie blokuje pokrycia
-            passes |= missing
+            if column_has_missing[i]:
+                passes |= missing
             covered &= passes
 
         return covered
 
     def complexity_weight(self):
+        """Waga złożoności; z pamięci, jeśli odcisk reguły się nie zmienił."""
+        key = self.fingerprint()
+        if self.weight_cache is not None and self.weight_cache[0] == key:
+            return self.weight_cache[1]
+
+        weight = self.compute_complexity_weight()
+        self.weight_cache = (key, weight)
+        return weight
+
+    def compute_complexity_weight(self):
         """Suma wag testów (jednostronny 0.5, przedział 1, nominalny 1) – wkład do L(RS), wzór 3.3."""
         total = 0
         for i in range(len(self.attributes)):
@@ -196,11 +253,15 @@ class Rule:
         Znacznie szybsze niż copy.deepcopy, które kopiowałoby też opisy kolumn.
         Gotowe kopie list trafiają do Rule(...), więc __init__ nie buduje list domyślnych.
         """
-        copied_flags = [None] * len(self.flags)
-        for i in range(len(self.flags)):
-            if self.flags[i] is not None:
-                copied_flags[i] = list(self.flags[i])
-        return Rule(self.attributes, self.target_class, list(self.lower), list(self.upper), copied_flags)
+        copied_flags = list(self.flags)
+        for i in self.nominal_columns:
+            copied_flags[i] = list(self.flags[i])
+        new_rule = Rule(self.attributes, self.target_class, list(self.lower), list(self.upper), copied_flags,
+                        self.nominal_columns)
+        # te same progi i flagi -> zapamiętane wyniki oryginału są poprawne także dla kopii
+        new_rule.covers_cache = self.covers_cache
+        new_rule.weight_cache = self.weight_cache
+        return new_rule
 
     def describe(self):
         """Zapis tekstowy, np. „duration < 18 ∧ purpose = radio/tv → good”."""
