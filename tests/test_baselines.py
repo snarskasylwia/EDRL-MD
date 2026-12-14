@@ -1,4 +1,4 @@
-"""Testy klasyfikatorów porównawczych."""
+"""Tests of the baseline classifiers."""
 
 import numpy as np
 
@@ -11,7 +11,7 @@ def test_random_is_repeatable_and_uses_known_classes():
     X, y = np.zeros((4, 1)), ["good", "bad", "good", "bad"]
     first = RandomClassifier(random_state=1).fit(X, y).predict(np.zeros((20, 1)))
     second = RandomClassifier(random_state=1).fit(X, y).predict(np.zeros((20, 1)))
-    assert first.tolist() == second.tolist()  # to samo ziarno -> te same losowania
+    assert first.tolist() == second.tolist()  # the same seed -> the same draws
     assert set(first) <= {"good", "bad"}
     assert RandomClassifier().complexity() == (None, None)
 
@@ -19,7 +19,7 @@ def test_random_is_repeatable_and_uses_known_classes():
 def test_cart_stump_has_two_rules():
     dataset = load_dataset("heart-statlog")
     model = CartClassifier(feature_names=dataset.names, max_depth=1, random_state=1).fit(dataset.X, dataset.y)
-    assert model.complexity() == (2, 2)  # 2 liście, każdy 1 test na ścieżce
+    assert model.complexity() == (2, 2)  # 2 leaves, each with 1 test on its path
     assert "class:" in model.describe_rules()
 
 
@@ -29,4 +29,4 @@ def test_ripper_complexity_and_description():
     n_rules, n_tests = model.complexity()
     assert n_rules >= 1
     assert n_tests >= n_rules
-    assert "w przeciwnym razie" in model.describe_rules()
+    assert "otherwise" in model.describe_rules()

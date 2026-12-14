@@ -1,6 +1,6 @@
-"""Operatory ewolucyjne EDRL-MD.
+"""EDRL-MD evolutionary operators.
 
-Operatory zmieniają osobnika w miejscu i losują wyłącznie przez przekazany random_generator.
+The operators change the individual in place and draw random numbers only from the given random_generator.
 """
 
 import math
@@ -11,10 +11,10 @@ from edrl_md.rule import create_rule_around_example
 
 
 def insert_positive(rule_set, X, is_positive, attributes, max_rules, random_generator):
-    """Sprawia, że zbiór pokrywa wylosowany, dotąd niepokryty przykład pozytywny.
+    """Makes the rule set cover a randomly drawn, so far uncovered positive example.
 
-    Losowo: nowa reguła wokół przykładu (gdy reguł jest mniej niż max_rules) albo poszerzenie
-    losowej istniejącej reguły.
+    At random: a new rule around the example (when there are fewer than max_rules rules) or widening
+    of a random existing rule.
     """
     covered = rule_set.covers(X)
     uncovered_positive_numbers = np.flatnonzero(is_positive & ~covered)
@@ -34,7 +34,7 @@ def insert_positive(rule_set, X, is_positive, attributes, max_rules, random_gene
 
 
 def widen_rule_to_cover(rule, example):
-    """Poszerza każdy test reguły, którego przykład nie spełnia."""
+    """Widens every test of the rule that the example does not satisfy."""
     for i in range(len(example)):
         value = example[i]
         if math.isnan(value):
@@ -58,7 +58,7 @@ def widen_rule_to_cover(rule, example):
 
 
 def remove_negative(rule_set, X, is_positive, random_generator):
-    """Sprawia, że zbiór przestaje pokrywać wylosowany pokryty przykład negatywny."""
+    """Makes the rule set stop covering a randomly drawn covered negative example."""
     covered = rule_set.covers(X)
     covered_negative_numbers = np.flatnonzero(covered & ~is_positive)
 
@@ -73,7 +73,7 @@ def remove_negative(rule_set, X, is_positive, random_generator):
 
 
 def narrow_rule_to_exclude(rule, example, random_generator):
-    """Zawęża jeden losowy test reguły tak, by wykluczyć przykład."""
+    """Narrows one random test of the rule so that the example is excluded."""
     candidate_columns = np.flatnonzero(~np.isnan(example))
 
     if len(candidate_columns) == 0:
@@ -97,7 +97,7 @@ def narrow_rule_to_exclude(rule, example, random_generator):
 
 
 def drop_string(rule_set, random_generator):
-    """Usuwa losową regułę (tylko gdy zbiór ma co najmniej dwie)."""
+    """Removes a random rule (only when the set has at least two)."""
     if len(rule_set.rules) < 2:
         return
 
@@ -107,7 +107,7 @@ def drop_string(rule_set, random_generator):
 
 
 def crossover(rule_set_1, rule_set_2, random_generator):
-    """Krzyżowanie: losowe reguły dwóch zbiorów wymieniają się całymi segmentami (testami), każdy z p = 0.5."""
+    """Crossover: random rules of two rule sets exchange whole segments (tests), each with p = 0.5."""
     rule_number_1 = random_generator.randint(len(rule_set_1.rules))
     rule_number_2 = random_generator.randint(len(rule_set_2.rules))
     rule_1 = rule_set_1.rules[rule_number_1]
@@ -119,7 +119,7 @@ def crossover(rule_set_1, rule_set_2, random_generator):
 
 
 def swap_segment(rule_1, rule_2, i):
-    """Zamienia między regułami test kolumny i."""
+    """Swaps the test of column i between the rules."""
     lower_1 = rule_1.lower[i]
     upper_1 = rule_1.upper[i]
     flags_1 = rule_1.flags[i]
@@ -134,7 +134,7 @@ def swap_segment(rule_1, rule_2, i):
 
 
 def mutate(rule_set, p_mutation, random_generator):
-    """Każdy segment każdej reguły mutuje z prawdopodobieństwem p_mutation."""
+    """Each segment of each rule mutates with probability p_mutation."""
     for rule in rule_set.rules:
         for i in range(len(rule.attributes)):
             if random_generator.rand() < p_mutation:
@@ -142,7 +142,7 @@ def mutate(rule_set, p_mutation, random_generator):
 
 
 def mutate_segment(rule, i, random_generator):
-    """Mutacja jednego segmentu: brak testu -> nowy test; jest test -> usunięcie albo modyfikacja."""
+    """Mutation of one segment: no test -> a new test; a test -> removal or modification."""
     if not rule.has_test(i):
         create_random_test(rule, i, random_generator)
     elif random_generator.rand() < 0.5:
@@ -152,7 +152,7 @@ def mutate_segment(rule, i, random_generator):
 
 
 def create_random_test(rule, i, random_generator):
-    """Nowy losowy test na kolumnie, na której go nie było."""
+    """A new random test on a column that had none."""
     attribute = rule.attributes[i]
 
     if not attribute.is_numeric():
@@ -165,7 +165,7 @@ def create_random_test(rule, i, random_generator):
 
 
 def remove_test(rule, i):
-    """Usuwa test z kolumny i."""
+    """Removes the test from column i."""
     attribute = rule.attributes[i]
     if attribute.is_numeric():
         rule.lower[i] = 0
@@ -175,7 +175,7 @@ def remove_test(rule, i):
 
 
 def change_test(rule, i, random_generator):
-    """Modyfikuje istniejący test (próg kolumny liczbowej albo flagi nominalnej)."""
+    """Modifies an existing test (a threshold of a numeric column or a flag of a nominal one)."""
     attribute = rule.attributes[i]
 
     if not attribute.is_numeric():
@@ -188,7 +188,7 @@ def change_test(rule, i, random_generator):
 
 
 def change_lower_threshold(rule, i, random_generator):
-    """Nowy numer dolnego progu (wzór 3.5)."""
+    """New lower-threshold number (Eq. 3.5)."""
     a = rule.lower[i]
     b = rule.upper[i]
     r = random_generator.rand()
@@ -200,7 +200,7 @@ def change_lower_threshold(rule, i, random_generator):
 
 
 def change_upper_threshold(rule, i, random_generator):
-    """Nowy numer górnego progu (wzór 3.7)."""
+    """New upper-threshold number (Eq. 3.7)."""
     a = rule.lower[i]
     b = rule.upper[i]
     last = len(rule.attributes[i].thresholds) - 1
@@ -213,7 +213,7 @@ def change_upper_threshold(rule, i, random_generator):
 
 
 def mutation_step(r, distance):
-    """Przesunięcie progu Δ(r, d) = ⌈d·(1 − r^0.3)⌉ (wzór 3.6); małe przesunięcia są częstsze."""
+    """Threshold shift Δ(r, d) = ⌈d·(1 − r^0.3)⌉ (Eq. 3.6); small shifts are more frequent."""
     if distance <= 0:
         return 0
     return math.ceil(distance * (1 - r ** 0.3))

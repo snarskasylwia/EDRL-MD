@@ -1,7 +1,7 @@
-"""Wczytywanie zbiorów danych (pliki ARFF z data/ albo OpenML) do obiektu Dataset.
+"""Loading datasets (ARFF files from data/ or OpenML) into a Dataset object.
 
-Kolumny nominalne są kodowane numerami kategorii (w kolejności z nagłówka ARFF),
-brak wartości to NaN.
+Nominal columns are encoded as category numbers (in the order of the ARFF header),
+missing values are NaN.
 """
 
 from dataclasses import dataclass
@@ -16,7 +16,7 @@ from sklearn.datasets import fetch_openml
 
 @dataclass
 class Dataset:
-    """Wczytany zbiór: X (liczby), y (klasy), nazwy kolumn, opis kolumn nominalnych i opis zbioru."""
+    """Loaded dataset: X (numbers), y (classes), column names, nominal column values and dataset description."""
 
     name: str
     X: np.ndarray
@@ -27,7 +27,7 @@ class Dataset:
 
 
 def prepare_features(X_table):
-    """Tabela pandas -> (X, names, nominal_values); kategorie zamienione na numery, brak wartości na NaN."""
+    """pandas table -> (X, names, nominal_values); categories turned into numbers, missing values into NaN."""
     names = list(X_table.columns)
     columns = []
     nominal_values = []
@@ -41,7 +41,7 @@ def prepare_features(X_table):
         else:
             categories = column.astype("category")
             codes = categories.cat.codes.to_numpy(dtype=float)
-            # pandas koduje brak wartości jako -1
+            # pandas encodes a missing value as -1
             codes[codes == -1] = np.nan
             columns.append(codes)
             nominal_values.append(list(categories.cat.categories))
@@ -51,7 +51,7 @@ def prepare_features(X_table):
 
 
 def load_openml(name, version=1, target_column=None):
-    """Zbiór z OpenML (scikit-learn fetch_openml); kopia zostaje w pamięci podręcznej na dysku."""
+    """Dataset from OpenML (scikit-learn fetch_openml); a copy stays in the on-disk cache."""
     if target_column is None:
         target_column = "default-target"
 
@@ -62,12 +62,12 @@ def load_openml(name, version=1, target_column=None):
     return Dataset(name, X, y, names, nominal_values, dataset.DESCR)
 
 
-# Folder data/ w katalogu projektu – niezależnie od folderu uruchomienia.
+# The data/ folder of the project – independent of the working directory.
 DATA_FOLDER = Path(__file__).parent.parent / "data"
 
 
 def load_dataset(name):
-    """Zbiór z pliku data/<name>.arff, a gdy go nie ma – z OpenML."""
+    """Dataset from data/<name>.arff, or from OpenML when the file is missing."""
     path = DATA_FOLDER / f"{name}.arff"
     if path.exists():
         return load_arff(path, name)
@@ -75,7 +75,7 @@ def load_dataset(name):
 
 
 def load_arff(path, name=None):
-    """Zbiór z pliku ARFF; ostatnia kolumna to klasa, komentarze (%) to opis zbioru."""
+    """Dataset from an ARFF file; the last column is the class, comments (%) are the description."""
     data, meta = arff.loadarff(path)
     table = pd.DataFrame(data)
 
@@ -94,13 +94,13 @@ def load_arff(path, name=None):
 
 
 def to_category(column, values):
-    """Kolumna nominalna z bajtów (scipy.io.arff) na typ category z kolejnością wartości z nagłówka."""
+    """Nominal column from bytes (scipy.io.arff) to a category type, value order from the header."""
     text = column.str.decode("utf-8")
     return pd.Categorical(text, categories=list(values))
 
 
 def read_arff_comments(path):
-    """Linie komentarza pliku ARFF (zaczynające się od %) jako jeden tekst."""
+    """Comment lines of an ARFF file (starting with %) as one text."""
     lines = []
     with open(path, encoding="utf-8", errors="replace") as file:
         for line in file:

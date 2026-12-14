@@ -1,4 +1,4 @@
-"""Testy selekcji i ewolucji."""
+"""Tests of selection and evolution."""
 
 import numpy as np
 import pytest
@@ -24,20 +24,20 @@ def test_linear_scaling_worst_goes_to_zero_instead_of_negative():
 
 
 def test_linear_scaling_special_cases():
-    assert linear_scaling([0.7, 0.7], c_max=2.0) == [0.7, 0.7]        # wszystkie równe
-    assert linear_scaling([0.6, 0.8], c_max=1.0) == [0.7, 0.7]        # c_max = 1: równe szanse
+    assert linear_scaling([0.7, 0.7], c_max=2.0) == [0.7, 0.7]        # all equal
+    assert linear_scaling([0.6, 0.8], c_max=1.0) == [0.7, 0.7]        # c_max = 1: equal chances
 
 
 def test_roulette_returns_copies_and_is_repeatable(example):
     population = []
-    for upper in [1, 2, 3, 1]:  # cztery osobniki z różnymi regułami
+    for upper in [1, 2, 3, 1]:  # four individuals with different rules
         individual = creator.Individual([make_rule(example["attributes"], upper=upper)], "good")
         individual.fitness.values = (0.5,)
         population.append(individual)
     first = roulette_selection(population, [0.5, 0.5, 0.5, 1.5], check_random_state(1))
     second = roulette_selection(population, [0.5, 0.5, 0.5, 1.5], check_random_state(1))
     for copy in first:
-        assert copy not in population  # „in” porównuje obiekty – kopia to inny obiekt
+        assert copy not in population  # "in" compares objects – a copy is a different object
     assert [ind.rules[0].upper for ind in first] == [ind.rules[0].upper for ind in second]
 
 

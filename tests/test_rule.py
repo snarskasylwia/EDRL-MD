@@ -1,4 +1,4 @@
-"""Testy reguły: progi graniczne, pokrycie, kopia, waga złożoności."""
+"""Rule tests: boundary thresholds, coverage, copy, complexity weight."""
 
 import numpy as np
 
@@ -7,7 +7,7 @@ from edrl_md.rule import Rule, compute_boundary_thresholds, create_rule_around_e
 
 
 def test_boundary_thresholds_lie_between_class_changes(example):
-    # duration posortowane: 6 (good), 12 (good), 24 (bad), 48 (bad), 60 (good)
+    # duration sorted: 6 (good), 12 (good), 24 (bad), 48 (bad), 60 (good)
     thresholds = compute_boundary_thresholds(example["X"][:, 0], example["is_positive"])
     assert thresholds == [-np.inf, 18, 54, np.inf]
 
@@ -18,14 +18,14 @@ def test_rule_without_tests_covers_everyone(example):
 
 
 def test_interval_and_nominal_value(example):
-    # 18 < duration < 54 ∧ purpose = radio/tv -> tylko klient 1
+    # 18 < duration < 54 ∧ purpose = radio/tv -> only client 1
     rule = make_rule(example["attributes"], lower=1, upper=2, purpose=["radio/tv"])
     assert rule.covers(example["X"]).tolist() == [False, True, False, False, False]
 
 
 def test_missing_value_does_not_block_coverage(example):
     X = example["X"].copy()
-    X[0, 0] = np.nan  # klient 0 bez wartości duration
+    X[0, 0] = np.nan  # client 0 without a duration value
     rule = make_rule(example["attributes"], lower=1, upper=2)  # 18 < duration < 54
     assert rule.covers(X)[0]
 
@@ -39,9 +39,9 @@ def test_copy_is_independent(example):
 
 def test_complexity_weight(example):
     attributes = example["attributes"]
-    assert make_rule(attributes, upper=1).complexity_weight() == 0.5            # jednostronny
-    assert make_rule(attributes, lower=1, upper=2).complexity_weight() == 1     # przedział
-    assert make_rule(attributes, purpose=["education"]).complexity_weight() == 1  # nominalny
+    assert make_rule(attributes, upper=1).complexity_weight() == 0.5            # one-sided
+    assert make_rule(attributes, lower=1, upper=2).complexity_weight() == 1     # interval
+    assert make_rule(attributes, purpose=["education"]).complexity_weight() == 1  # nominal
 
 
 def test_rule_around_example_covers_it(example):

@@ -1,10 +1,10 @@
-"""Testy operatorów EDRL-MD."""
+"""Tests of the EDRL-MD operators."""
 
 from deap import creator
 from sklearn.utils import check_random_state
 
 from conftest import make_rule
-import edrl_md.evolution  # noqa: F401 – tworzy klasy creator.Individual i creator.FitnessMax
+import edrl_md.evolution  # noqa: F401 – creates the classes creator.Individual and creator.FitnessMax
 from edrl_md.operators import crossover, drop_string, insert_positive, mutate, mutation_step, remove_negative
 from edrl_md.rule import Rule
 from edrl_md.rule_set import count_covered
@@ -55,7 +55,7 @@ def test_insert_positive_respects_max_rules(example):
 
 
 def test_remove_negative_reduces_negatives(example):
-    individual = creator.Individual([Rule(example["attributes"], "good")], "good")  # pokrywa wszystkich
+    individual = creator.Individual([Rule(example["attributes"], "good")], "good")  # covers everyone
     remove_negative(individual, example["X"], example["is_positive"], check_random_state(1))
     _, negative = count_covered(individual, example["X"], example["is_positive"])
     assert negative < 2

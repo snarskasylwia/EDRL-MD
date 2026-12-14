@@ -4,25 +4,25 @@ from sklearn.utils import check_random_state
 
 
 class RandomClassifier(ClassifierMixin, BaseEstimator):
-    """Losuje klasę z równymi szansami, bez patrzenia na cechy – dolna granica jakości."""
+    """Draws a class with equal chances, ignoring the features – a lower bound of quality."""
 
     def __init__(self, random_state=None):
         self.random_state = random_state
 
     def fit(self, X, y):
-        """Zapamiętuje klasy."""
+        """Stores the classes."""
         self.classes_ = np.unique(y)
         self._random_generator = check_random_state(self.random_state)
         return self
 
     def predict(self, X):
-        """Losowe klasy dla przykładów X."""
+        """Random classes for the examples in X."""
         return self._random_generator.choice(self.classes_, size=len(X))
 
     def describe_rules(self):
-        """Brak reguł – pusty tekst (wspólny interfejs ze skryptami)."""
+        """No rules – empty text (common interface used by the scripts)."""
         return ""
 
     def complexity(self):
-        """Brak reguł i warunków – (None, None)."""
+        """No rules and no conditions – (None, None)."""
         return None, None

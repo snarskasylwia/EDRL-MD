@@ -1,24 +1,24 @@
-"""Domyślne parametry EDRL-MD w jednym miejscu.
+"""Default EDRL-MD parameters in one place.
 
-Wartości z tabeli 6.2 rozprawy doktorskiej dr hab. inż. Kwedlo (2003). Skrypty nadpisują u siebie tylko to,
-co celowo zmieniają (np. krótszy N_TERM w szybkich testach).
+Values from Table 6.2 of the doctoral dissertation of dr hab. inż. Kwedlo (2003). Scripts override only what
+they change on purpose (e.g. a shorter N_TERM in quick runs).
 """
 
 from dataclasses import dataclass
 
-# Tabela 6.2
+# Table 6.2
 POPULATION_SIZE = 50
 P_INSERT_REMOVE = 0.7
 P_DROP = 0.05
 P_CROSSOVER = 0.1
-# None = 1/N, gdzie N to liczba kolumn zbioru
+# None = 1/N, where N is the number of columns of the dataset
 P_MUTATION = None
 C_MAX = 2.0
 TAU = 0.02
-# stop: tyle pokoleń bez poprawy najlepszej oceny
+# stop: this many generations without improvement of the best fitness
 N_TERM = 2000
 
-# α i R_MAX dobiera się dla każdego zbioru; to wartości domyślne
+# α and R_MAX are tuned per dataset; these are the defaults
 ALPHA = 0.01
 MAX_RULES = 10
 
@@ -27,7 +27,7 @@ SEED = 1
 
 @dataclass
 class EvolutionSettings:
-    """Parametry jednej ewolucji (wspólny obiekt zamiast dziewięciu argumentów)."""
+    """Parameters of one evolution (one object instead of nine arguments)."""
 
     population_size: int = POPULATION_SIZE
     max_rules: int = MAX_RULES

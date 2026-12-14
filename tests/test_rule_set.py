@@ -1,4 +1,4 @@
-"""Testy zbioru reguł: pokrycie, ocena f (wzór 3.4), przycinanie τ."""
+"""Rule-set tests: coverage, fitness f (Eq. 3.4), τ pruning."""
 
 import pytest
 
@@ -7,7 +7,7 @@ from edrl_md.rule_set import RuleSet, count_covered, fitness, prune_rule_set
 
 
 def rule_sets(example):
-    """A: duration < 18 (klienci 0, 2), B: purpose = radio/tv (0, 1), C: purpose = education (2, 4)."""
+    """A: duration < 18 (clients 0, 2), B: purpose = radio/tv (0, 1), C: purpose = education (2, 4)."""
     attributes = example["attributes"]
     a = make_rule(attributes, upper=1)
     b = make_rule(attributes, purpose=["radio/tv"])
@@ -36,7 +36,7 @@ def test_fitness_with_good_rule(example):
 
 def test_pruning_removes_rule_below_tau(example):
     attributes = example["attributes"]
-    a = make_rule(attributes, upper=1)   # pokrywa 2 z 3 pozytywnych
-    e = make_rule(attributes, lower=2)   # duration > 54: pokrywa 1 z 3 pozytywnych
+    a = make_rule(attributes, upper=1)   # covers 2 of the 3 positives
+    e = make_rule(attributes, lower=2)   # duration > 54: covers 1 of the 3 positives
     pruned = prune_rule_set(RuleSet([a, e], "good"), example["X"], example["is_positive"], tau=0.5)
     assert pruned.rules == [a]

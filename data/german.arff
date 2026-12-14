@@ -1,9 +1,9 @@
-% German Credit – wersja liczbowa (german.data-numeric), Strathclyde University / projekt StatLog.
-% Autor danych: prof. Hans Hofmann, Universität Hamburg. Źródło oryginalne: UCI, Statlog (German Credit Data).
-% 1000 klientów banku, 24 atrybuty liczbowe A1..A24 (kategorie zakodowane liczbami i zmiennymi 0/1), klasa: good (700) / bad (300).
-% Plik pobrany z kopii w repozytorium alan-turing-institute/PosteriorBootstrap (inst/extdata/statlog-german-credit.dat),
-% bo UCI i OpenML są niedostępne. Klasa w oryginale: 1 = good, 2 = bad.
-% Sprawdzone: 6 reguł z Dodatku A publikacji referencyjnej daje na tych danych dokładnie te same liczby pos/neg.
+% German Credit – numeric version (german.data-numeric), Strathclyde University / StatLog project.
+% Data author: Prof. Hans Hofmann, Universität Hamburg. Original source: UCI, Statlog (German Credit Data).
+% 1000 bank clients, 24 numeric attributes A1..A24 (categories encoded as numbers and 0/1 variables), class: good (700) / bad (300).
+% File taken from a copy in the alan-turing-institute/PosteriorBootstrap repository (inst/extdata/statlog-german-credit.dat),
+% because UCI and OpenML were unavailable. Class in the original: 1 = good, 2 = bad.
+% Verified: the 6 rules from Appendix A of the reference publication give exactly the same pos/neg counts on these data.
 @relation german-numeric
 
 @attribute A1 numeric

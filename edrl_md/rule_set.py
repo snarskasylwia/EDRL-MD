@@ -1,24 +1,24 @@
-"""Zbiór reguł jednej klasy (osobnik w ewolucji) i jego ocena."""
+"""Rule set of one class (an individual of the evolution) and its fitness."""
 
 import numpy as np
 
 
 class RuleSet:
-    """Zbiór reguł jednej klasy; przykład jest pokryty, gdy pokrywa go którakolwiek reguła."""
+    """Rule set of one class; an example is covered when any of the rules covers it."""
 
     def __init__(self, rules, target_class):
         self.rules = list(rules)
         self.target_class = target_class
 
     def covers(self, X):
-        """Pokrycie wszystkich wierszy X przez zbiór reguł (lub logiczne)."""
+        """Coverage of all rows of X by the rule set (logical OR of the rules)."""
         covered = np.zeros(len(X), dtype=bool)
         for rule in self.rules:
             covered |= rule.covers(X)
         return covered
 
     def complexity_weight(self):
-        """L(RS) – suma wag testów wszystkich reguł."""
+        """L(RS) – sum of the test weights of all rules."""
         total = 0
         for rule in self.rules:
             total += rule.complexity_weight()
@@ -26,7 +26,7 @@ class RuleSet:
 
 
 def count_covered(rule_set, X, is_positive):
-    """Liczba pokrytych przykładów pozytywnych i negatywnych: (pos, neg)."""
+    """Number of covered positive and negative examples: (pos, neg)."""
     covered = rule_set.covers(X)
     pos = int(np.count_nonzero(covered & is_positive))
     neg = int(np.count_nonzero(covered & ~is_positive))
@@ -34,9 +34,9 @@ def count_covered(rule_set, X, is_positive):
 
 
 def fitness(rule_set, X, is_positive, alpha):
-    """Ocena zbioru reguł f = Pr − α·Compl (wzory 3.1, 3.3, 3.4).
+    """Fitness of the rule set f = Pr − α·Compl (Eqs. 3.1, 3.3, 3.4).
 
-    Pr = (pos + NEG − neg) / (POS + NEG), Compl = L(RS) / N + 1 (N – liczba kolumn).
+    Pr = (pos + NEG − neg) / (POS + NEG), Compl = L(RS) / N + 1 (N – number of columns).
     """
     all_positive = int(np.count_nonzero(is_positive))
     all_negative = len(is_positive) - all_positive
@@ -52,7 +52,7 @@ def fitness(rule_set, X, is_positive, alpha):
 
 
 def prune_rule_set(rule_set, X, is_positive, tau):
-    """Nowy zbiór bez reguł pokrywających mniej niż τ·POS przykładów pozytywnych (wzór 3.2)."""
+    """New rule set without the rules covering fewer than τ·POS positive examples (Eq. 3.2)."""
     all_positive = int(np.sum(is_positive))
 
     kept_rules = []

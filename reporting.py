@@ -1,4 +1,4 @@
-"""Zapis wyników uruchomienia do folderu results/ (CSV dla Excela i pliki tekstowe)."""
+"""Saving the results of a run to results/ (CSV for Excel and text files)."""
 
 import os
 import time
@@ -9,7 +9,7 @@ RESULTS_FOLDER = "results"
 
 
 def create_run_folder(script_name):
-    """Tworzy results/<data_godzina>_<script_name> i zwraca jego ścieżkę."""
+    """Creates results/<date_time>_<script_name> and returns its path."""
     stamp = time.strftime("%Y-%m-%d_%H-%M-%S")
     folder = os.path.join(RESULTS_FOLDER, f"{stamp}_{script_name}")
     os.makedirs(folder, exist_ok=True)
@@ -17,7 +17,7 @@ def create_run_folder(script_name):
 
 
 def save_table(rows, folder, file_name):
-    """Lista słowników -> CSV (separator ;, przecinek dziesiętny, UTF-8 z BOM – otwiera się w Excelu)."""
+    """List of dicts -> CSV (separator ;, decimal comma, UTF-8 with BOM – opens in Excel)."""
     path = os.path.join(folder, file_name)
     table = pd.DataFrame(rows)
     table = table.round(4)
@@ -26,7 +26,7 @@ def save_table(rows, folder, file_name):
 
 
 def save_text(text, folder, file_name):
-    """Zapisuje tekst do pliku."""
+    """Writes text to a file."""
     path = os.path.join(folder, file_name)
     with open(path, "w", encoding="utf-8") as f:
         f.write(text)
@@ -34,8 +34,8 @@ def save_text(text, folder, file_name):
 
 
 def save_settings(settings, folder):
-    """Zapisuje parametry uruchomienia do ustawienia.txt."""
+    """Saves the run parameters to settings.txt."""
     lines = []
     for name, value in settings.items():
         lines.append(f"{name} = {value}")
-    return save_text("\n".join(lines) + "\n", folder, "ustawienia.txt")
+    return save_text("\n".join(lines) + "\n", folder, "settings.txt")

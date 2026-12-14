@@ -1,8 +1,8 @@
-"""Klasyfikator EDRL-MD w interfejsie scikit-learn (fit / predict).
+"""EDRL-MD classifier with the scikit-learn interface (fit / predict).
 
-fit: osobna ewolucja dla każdej klasy -> przycinanie τ -> kolejność reguł (alg. 3.2)
-     -> klasa domyślna (wzory 3.9–3.10).
-predict: decyduje pierwsza spełniona reguła, a gdy żadna – klasa domyślna.
+fit: a separate evolution for each class -> τ pruning -> rule order (Alg. 3.2)
+     -> default class (Eqs. 3.9–3.10).
+predict: the first satisfied rule decides; if none – the default class.
 """
 
 import numpy as np
@@ -18,12 +18,12 @@ from edrl_md.settings import EvolutionSettings
 
 
 class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
-    """Klasyfikator EDRL-MD: uporządkowana lista reguł + klasa domyślna.
+    """EDRL-MD classifier: an ordered list of rules + a default class.
 
-    Wartości domyślne parametrów – edrl_md/settings.py.
-    nominal_values – dla każdej kolumny None (liczbowa) albo lista wartości (nominalna);
-    feature_names – nazwy kolumn do opisu reguł.
-    Po fit: rules_, default_class_, logbooks_ (historia ewolucji każdej klasy).
+    Default parameter values – edrl_md/settings.py.
+    nominal_values – for each column None (numeric) or the list of its values (nominal);
+    feature_names – column names used in rule descriptions.
+    After fit: rules_, default_class_, logbooks_ (evolution history of each class).
     """
 
     def __init__(
@@ -58,7 +58,7 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         self.random_state = random_state
 
     def fit(self, X, y):
-        """Uczy reguły dla każdej klasy, ustala ich kolejność i klasę domyślną."""
+        """Learns rules for each class, sets their order and the default class."""
         X = np.asarray(X, dtype=float)
         y = np.asarray(y)
         self.classes_ = np.unique(y)
@@ -93,21 +93,21 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         return self
 
     def _learn_class_rules(self, data, settings, random_generator):
-        """Ewolucja dla jednej klasy + przycinanie τ; zwraca (reguły, logbook)."""
+        """Evolution for one class + τ pruning; returns (rules, logbook)."""
         best, logbook = evolve_rule_set(data, settings, random_generator)
         pruned = prune_rule_set(best, data.X, data.is_positive, self.tau)
         return pruned.rules, logbook
 
     def _choose_default_class(self, X, y):
-        """Najczęstsza klasa wśród przykładów niepokrytych (gdy brak takich – w całych danych)."""
+        """Most frequent class among uncovered examples (if there are none – in the whole data)."""
         uncovered = self._uncovered_mask(X)
         if np.any(uncovered):
             return self._most_frequent_class(y[uncovered])
-        # wszystkie przykłady pokryte – wzór 3.10 nie jest wtedy określony
+        # all examples covered – Eq. 3.10 is undefined in that case
         return self._most_frequent_class(y)
 
     def predict(self, X):
-        """Klasa pierwszej spełnionej reguły albo klasa domyślna."""
+        """Class of the first satisfied rule, or the default class."""
         check_is_fitted(self)
         X = np.asarray(X, dtype=float)
         predictions = []
@@ -116,9 +116,9 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         return np.array(predictions)
 
     def describe_rules(self, X=None, y=None):
-        """Reguły w kolejności sprawdzania; ostatnia linia – klasa domyślna.
+        """Rules in the order they are checked; the last line is the default class.
 
-        Z danymi (X, y) – pod każdą regułą statystyki jak w Dodatku A rozprawy (rule_statistics).
+        With data (X, y) – statistics under each rule, as in Appendix A of the dissertation (rule_statistics).
         """
         check_is_fitted(self)
         lines = []
@@ -127,11 +127,11 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
             lines.append(f"{number + 1:>3}. {rule.describe()}")
             if X is not None:
                 lines.append("     " + describe_statistics(rule_statistics(rule.covers(X), y, rule.target_class)))
-        lines.append(f"     w przeciwnym razie → {self.default_class_}")
+        lines.append(f"     otherwise → {self.default_class_}")
         return "\n".join(lines)
 
     def complexity(self):
-        """(liczba reguł, liczba testów); przedział to jeden test."""
+        """(number of rules, number of tests); an interval counts as one test."""
         check_is_fitted(self)
         tests = 0
         for rule in self.rules_:
@@ -141,7 +141,7 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         return len(self.rules_), tests
 
     def _column_description(self, X):
-        """Nazwy kolumn i opis nominalnych – z parametrów albo domyślne."""
+        """Column names and nominal values – from the parameters or defaults."""
         names = self.feature_names
         if names is None:
             names = []
@@ -153,14 +153,14 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         return list(names), list(nominal_values)
 
     def _classify_example(self, example):
-        """Klasa jednego przykładu."""
+        """Class of one example."""
         for rule in self.rules_:
             if rule.covers_example(example):
                 return rule.target_class
         return self.default_class_
 
     def _uncovered_mask(self, X):
-        """True dla przykładów niepokrytych przez żadną regułę."""
+        """True for examples covered by no rule."""
         uncovered = np.ones(len(X), dtype=bool)
         for rule in self.rules_:
             uncovered &= ~rule.covers(X)
@@ -168,15 +168,15 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
 
     @staticmethod
     def _most_frequent_class(labels):
-        """Najczęstsza etykieta (remis – pierwsza alfabetycznie)."""
+        """Most frequent label (tie – the first alphabetically)."""
         classes, counts = np.unique(labels, return_counts=True)
         return classes[np.argmax(counts)]
 
 
 def rule_statistics(covered, y, target_class):
-    """Statystyki reguły jak w Dodatku A rozprawy: pos, neg, czułość, swoistość, skuteczność.
+    """Rule statistics as in Appendix A of the dissertation: pos, neg, sensitivity, specificity, effectiveness.
 
-    Reguła liczona osobno na całych danych; skuteczność = (pos + niepokryte przykłady innych klas) / wszystkie.
+    The rule is evaluated alone on the whole data; effectiveness = (pos + uncovered examples of other classes) / all.
     """
     y = np.asarray(y)
     is_target = y == target_class
@@ -194,17 +194,17 @@ def rule_statistics(covered, y, target_class):
 
 
 def describe_statistics(statistics):
-    """Statystyki reguły jako jedna linia tekstu."""
-    return (f"pokrywa {statistics['pos']} przykładów swojej klasy i {statistics['neg']} innej; "
-            f"czułość {statistics['sensitivity']:.2%}, swoistość {statistics['specificity']:.2%}, "
-            f"skuteczność {statistics['effectiveness']:.2%}")
+    """Rule statistics as one line of text."""
+    return (f"covers {statistics['pos']} examples of its class and {statistics['neg']} of others; "
+            f"sensitivity {statistics['sensitivity']:.2%}, specificity {statistics['specificity']:.2%}, "
+            f"effectiveness {statistics['effectiveness']:.2%}")
 
 
 def determine_rule_order(rules, X, y):
-    """Kolejność reguł wszystkich klas (alg. 3.2).
+    """Order of the rules of all classes (Alg. 3.2).
 
-    W każdym kroku wybiera regułę pokrywającą najmniej negatywnych w zbiorze roboczym T
-    (MinNeg), dopisuje ją na koniec listy i usuwa z T pokryte przez nią przykłady.
+    In each step picks the rule covering the fewest negatives in the working set T
+    (MinNeg), appends it to the list and removes the examples it covers from T.
     """
     remaining = np.ones(len(X), dtype=bool)
     candidates = list(rules)
@@ -216,14 +216,14 @@ def determine_rule_order(rules, X, y):
         chosen = candidates.pop(best_number)
         ordered.append(chosen)
 
-        # przykłady pokryte przez wybraną regułę wypadają ze zbioru roboczego T
+        # examples covered by the chosen rule leave the working set T
         remaining &= ~chosen.covers(X)
 
     return ordered
 
 
 def find_least_negative_rule(candidates, X, y, remaining):
-    """Indeks reguły z najmniejszą liczbą negatywnych w T (remis: więcej pozytywnych, potem wcześniejsza)."""
+    """Index of the rule with the fewest negatives in T (tie: more positives, then the earlier one)."""
     best_number = 0
     best_negative = None
     best_positive = None
