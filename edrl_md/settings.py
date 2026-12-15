@@ -1,6 +1,6 @@
 """Default EDRL-MD parameters in one place.
 
-Values from Table 6.2 of the doctoral dissertation of dr hab. inż. Kwedlo (2003). Scripts override only what
+Values from Table 6.2 of the doctoral dissertation of W. Kwedlo (2003). Scripts override only what
 they change on purpose (e.g. a shorter N_TERM in quick runs).
 """
 

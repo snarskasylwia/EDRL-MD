@@ -1,7 +1,7 @@
 # EDRL-MD in Python
 
 A Python implementation of EDRL-MD – evolutionary induction of decision rules with multivariate
-discretization – from the doctoral dissertation of dr hab. inż. Kwedlo (2003). The original
+discretization – from the doctoral dissertation of W. Kwedlo (2003). The original
 system was written in C++; this implementation is in Python and follows the scikit-learn
 interface (`fit` / `predict`). The repository also reproduces the experiment from the
 dissertation and compares EDRL-MD with other rule-based classifiers (CART, RIPPER, FIGS).
@@ -144,6 +144,19 @@ and Digestive and Kidney Diseases with an unspecified license, therefore not inc
 Without `data/diabetes.arff` the scripts download it automatically from OpenML (`diabetes`,
 version 1). Alternatively, save the `diabetes.arff` file from the Weka distribution there
 (the same version: classes `tested_positive` / `tested_negative`).
+
+**shuttle (Statlog (Shuttle), 58,000 × 9, 7 classes)** – not stored in `data/`; `load_dataset("shuttle")`
+downloads it from the UCI Machine Learning Repository with `ucimlrepo` (dataset id 148,
+https://archive.ics.uci.edu/dataset/148/statlog+shuttle). As in the dissertation, it is evaluated on a
+test set of 14,500 examples instead of cross-validation; the split is random and stratified
+(`edrl_md/data.py`: `TEST_SIZES`, `holdout_split`), because the original split is not available
+through `ucimlrepo`.
+
+## Reference
+
+Kwedlo, W. (2003). *Algorytmy ewolucyjne jako narzędzia pozyskiwania wiedzy z baz danych*
+[Evolutionary algorithms as tools for knowledge discovery in databases] [Doctoral dissertation,
+Białystok University of Technology].
 
 ## License
 
