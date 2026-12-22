@@ -1,219 +1,252 @@
-"""EDRL-MD evolutionary operators.
+"""EDRL-MD operators on the population in arrays (evolution.py): pp. 66–73, Alg. 3.1.
 
-The operators change the individual in place and draw random numbers only from the given random_generator.
+Each operator changes individual k of the population in place (evolution.py then evaluates all of them).
+  - one rule (individual k, rule r): counterparts of the Rule methods – clear_rule, has_test,
+    covers_example, rule_around_example (p. 65), widen_rule, narrow_rule, copy_rule,
+  - operators: InsertPositive, RemoveNegative (pp. 66–68), DropString (p. 68), crossover (pp. 68–69),
+    mutation with step Δ(r, d) (pp. 70–73). InsertPositive and RemoveNegative take the example e+ / e−
+    drawn at evaluation (evolution.py, draw_example – dissertation 5.5.2).
+@njit functions are compiled by Numba; random numbers come from the Numba generator (np.random).
 """
 
 import math
 
 import numpy as np
-
-from edrl_md.rule import create_rule_around_example
-
-
-def insert_positive(rule_set, X, is_positive, attributes, max_rules, random_generator):
-    """Makes the rule set cover a randomly drawn, so far uncovered positive example.
-
-    At random: a new rule around the example (when there are fewer than max_rules rules) or widening
-    of a random existing rule.
-    """
-    covered = rule_set.covers(X)
-    uncovered_positive_numbers = np.flatnonzero(is_positive & ~covered)
-
-    if len(uncovered_positive_numbers) == 0:
-        return
-
-    example = X[random_generator.choice(uncovered_positive_numbers)]
-
-    can_add_rule = len(rule_set.rules) < max_rules
-    if can_add_rule and random_generator.rand() < 0.5:
-        new_rule = create_rule_around_example(example, attributes, rule_set.target_class)
-        rule_set.rules.append(new_rule)
-    else:
-        rule_number = random_generator.randint(len(rule_set.rules))
-        widen_rule_to_cover(rule_set.rules[rule_number], example)
+from numba import njit
 
 
-def widen_rule_to_cover(rule, example):
-    """Widens every test of the rule that the example does not satisfy."""
+@njit
+def clear_rule(population, problem, k, r):
+    """Rule without tests: thresholds −inf and +inf, all nominal values allowed (as Rule(...))."""
+    for i in range(len(problem.is_numeric)):
+        population.lower[k, r, i] = 0
+        population.upper[k, r, i] = max(problem.n_thresholds[i] - 1, 0)
+    population.flags[k, r, :] = 1
+
+
+@njit
+def has_test(population, problem, k, r, i):
+    """Whether the rule has a test on column i (as Rule.has_test)."""
+    if problem.is_numeric[i]:
+        return population.lower[k, r, i] > 0 or population.upper[k, r, i] < problem.n_thresholds[i] - 1
+    start = problem.value_offset[i]
+    for v in range(problem.n_values[i]):
+        if population.flags[k, r, start + v] == 0:
+            return True
+    return False
+
+
+@njit
+def covers_example(population, problem, k, r, example):
+    """Whether the rule covers the example (as Rule.covers_example); a missing value satisfies the test (p. 78)."""
     for i in range(len(example)):
         value = example[i]
         if math.isnan(value):
             continue
+        if problem.is_numeric[i]:
+            low = problem.thresholds[i, population.lower[k, r, i]]
+            high = problem.thresholds[i, population.upper[k, r, i]]
+            if not (low < value < high):
+                return False
+        elif population.flags[k, r, problem.value_offset[i] + int(value)] == 0:
+            return False
+    return True
 
-        attribute = rule.attributes[i]
-        if not attribute.is_numeric():
-            rule.flags[i][int(value)] = True
+
+@njit
+def rule_around_example(population, problem, k, r, example):
+    """Rule around an example (pp. 65–66; as create_rule_around_example)."""
+    clear_rule(population, problem, k, r)
+    for i in range(len(example)):
+        value = example[i]
+        if math.isnan(value):
             continue
+        if problem.is_numeric[i]:
+            for number in range(problem.n_thresholds[i]):
+                if problem.thresholds[i, number] < value:
+                    population.lower[k, r, i] = number
+                elif problem.thresholds[i, number] > value:
+                    population.upper[k, r, i] = number
+                    break
+        else:
+            start = problem.value_offset[i]
+            population.flags[k, r, start:start + problem.n_values[i]] = 0
+            population.flags[k, r, start + int(value)] = 1
 
-        low, high = rule.numeric_bounds(i)
+
+@njit
+def widen_rule(population, problem, k, r, example):
+    """Widening of the rule so that it covers the example (p. 70; as widen_rule_to_cover)."""
+    for i in range(len(example)):
+        value = example[i]
+        if math.isnan(value):
+            continue
+        if not problem.is_numeric[i]:
+            population.flags[k, r, problem.value_offset[i] + int(value)] = 1
+            continue
+        low = problem.thresholds[i, population.lower[k, r, i]]
+        high = problem.thresholds[i, population.upper[k, r, i]]
         if value >= high:
-            for number in range(len(attribute.thresholds)):
-                if attribute.thresholds[number] > value:
-                    rule.upper[i] = number
+            for number in range(problem.n_thresholds[i]):   # first threshold above the value
+                if problem.thresholds[i, number] > value:
+                    population.upper[k, r, i] = number
                     break
         elif value <= low:
-            for number in range(len(attribute.thresholds)):
-                if attribute.thresholds[number] < value:
-                    rule.lower[i] = number
+            for number in range(problem.n_thresholds[i]):   # last (largest) threshold below the value
+                if problem.thresholds[i, number] < value:
+                    population.lower[k, r, i] = number
 
 
-def remove_negative(rule_set, X, is_positive, random_generator):
-    """Makes the rule set stop covering a randomly drawn covered negative example."""
-    covered = rule_set.covers(X)
-    covered_negative_numbers = np.flatnonzero(covered & ~is_positive)
-
-    if len(covered_negative_numbers) == 0:
+@njit
+def narrow_rule(population, problem, k, r, example):
+    """Narrowing of the rule so that it no longer covers the example (pp. 71–72; as narrow_rule_to_exclude)."""
+    n_known = 0
+    for i in range(len(example)):
+        if not math.isnan(example[i]):
+            n_known += 1
+    if n_known == 0:
         return
-
-    example = X[random_generator.choice(covered_negative_numbers)]
-
-    for rule in rule_set.rules:
-        if rule.covers_example(example):
-            narrow_rule_to_exclude(rule, example, random_generator)
-
-
-def narrow_rule_to_exclude(rule, example, random_generator):
-    """Narrows one random test of the rule so that the example is excluded."""
-    candidate_columns = np.flatnonzero(~np.isnan(example))
-
-    if len(candidate_columns) == 0:
-        return
-
-    i = random_generator.choice(candidate_columns)
+    chosen = np.random.randint(0, n_known)   # random column with a known value
+    i = -1
+    for column in range(len(example)):
+        if not math.isnan(example[column]):
+            chosen -= 1
+            if chosen < 0:
+                i = column
+                break
     value = example[i]
-    attribute = rule.attributes[i]
-
-    if not attribute.is_numeric():
-        rule.flags[i][int(value)] = False
-    elif random_generator.rand() < 0.5:
-        for number in range(len(attribute.thresholds)):
-            if attribute.thresholds[number] > value:
-                rule.lower[i] = number
+    if not problem.is_numeric[i]:
+        population.flags[k, r, problem.value_offset[i] + int(value)] = 0
+    elif np.random.random() < 0.5:
+        for number in range(problem.n_thresholds[i]):   # lower = first threshold above the value
+            if problem.thresholds[i, number] > value:
+                population.lower[k, r, i] = number
                 break
     else:
-        for number in range(len(attribute.thresholds)):
-            if attribute.thresholds[number] < value:
-                rule.upper[i] = number
+        for number in range(problem.n_thresholds[i]):   # upper = last threshold below the value
+            if problem.thresholds[i, number] < value:
+                population.upper[k, r, i] = number
 
 
-def drop_string(rule_set, random_generator):
-    """Removes a random rule (only when the set has at least two)."""
-    if len(rule_set.rules) < 2:
+@njit
+def copy_rule(population, k, source_rule, target_rule):
+    """Copy of a rule within individual k (used when a rule is removed)."""
+    population.lower[k, target_rule, :] = population.lower[k, source_rule, :]
+    population.upper[k, target_rule, :] = population.upper[k, source_rule, :]
+    population.flags[k, target_rule, :] = population.flags[k, source_rule, :]
+
+
+@njit
+def insert_positive(population, problem, k, max_rules):
+    """InsertPositive (pp. 69–70): uncovered positive e+ drawn at evaluation (e_plus, 5.5.2);
+    a new rule or a widening."""
+    number = population.e_plus[k]
+    if number < 0:
         return
-
-
-    number = random_generator.randint(len(rule_set.rules))
-    rule_set.rules.pop(number)
-
-
-def crossover(rule_set_1, rule_set_2, random_generator):
-    """Crossover: random rules of two rule sets exchange whole segments (tests), each with p = 0.5."""
-    rule_number_1 = random_generator.randint(len(rule_set_1.rules))
-    rule_number_2 = random_generator.randint(len(rule_set_2.rules))
-    rule_1 = rule_set_1.rules[rule_number_1]
-    rule_2 = rule_set_2.rules[rule_number_2]
-
-    for i in range(len(rule_1.attributes)):
-        if random_generator.rand() < 0.5:
-            swap_segment(rule_1, rule_2, i)
-
-
-def swap_segment(rule_1, rule_2, i):
-    """Swaps the test of column i between the rules."""
-    lower_1 = rule_1.lower[i]
-    upper_1 = rule_1.upper[i]
-    flags_1 = rule_1.flags[i]
-
-    rule_1.lower[i] = rule_2.lower[i]
-    rule_1.upper[i] = rule_2.upper[i]
-    rule_1.flags[i] = rule_2.flags[i]
-
-    rule_2.lower[i] = lower_1
-    rule_2.upper[i] = upper_1
-    rule_2.flags[i] = flags_1
-
-
-def mutate(rule_set, p_mutation, random_generator):
-    """Each segment of each rule mutates with probability p_mutation."""
-    for rule in rule_set.rules:
-        for i in range(len(rule.attributes)):
-            if random_generator.rand() < p_mutation:
-                mutate_segment(rule, i, random_generator)
-
-
-def mutate_segment(rule, i, random_generator):
-    """Mutation of one segment: no test -> a new test; a test -> removal or modification."""
-    if not rule.has_test(i):
-        create_random_test(rule, i, random_generator)
-    elif random_generator.rand() < 0.5:
-        remove_test(rule, i)
+    example = problem.X[number]
+    if population.n_rules[k] < max_rules and np.random.random() < 0.5:
+        rule_around_example(population, problem, k, population.n_rules[k], example)
+        population.n_rules[k] += 1
     else:
-        change_test(rule, i, random_generator)
+        widen_rule(population, problem, k, np.random.randint(0, population.n_rules[k]), example)
 
 
-def create_random_test(rule, i, random_generator):
-    """A new random test on a column that had none."""
-    attribute = rule.attributes[i]
-
-    if not attribute.is_numeric():
-        rule.flags[i] = (random_generator.rand(len(attribute.values)) < 0.5).tolist()
+@njit
+def remove_negative(population, problem, k):
+    """RemoveNegative (pp. 71–73): covered negative e− drawn at evaluation (e_minus, 5.5.2);
+    narrowing of every rule that covers it."""
+    number = population.e_minus[k]
+    if number < 0:
         return
-
-    numbers = random_generator.choice(len(attribute.thresholds), size=2, replace=False)
-    rule.lower[i] = int(min(numbers))
-    rule.upper[i] = int(max(numbers))
-
-
-def remove_test(rule, i):
-    """Removes the test from column i."""
-    attribute = rule.attributes[i]
-    if attribute.is_numeric():
-        rule.lower[i] = 0
-        rule.upper[i] = len(attribute.thresholds) - 1
-    else:
-        rule.flags[i] = [True] * len(attribute.values)
+    example = problem.X[number]
+    for r in range(population.n_rules[k]):
+        if covers_example(population, problem, k, r, example):
+            narrow_rule(population, problem, k, r, example)
 
 
-def change_test(rule, i, random_generator):
-    """Modifies an existing test (a threshold of a numeric column or a flag of a nominal one)."""
-    attribute = rule.attributes[i]
-
-    if not attribute.is_numeric():
-        number = random_generator.randint(len(attribute.values))
-        rule.flags[i][number] = not rule.flags[i][number]
-    elif random_generator.rand() < 0.5:
-        change_lower_threshold(rule, i, random_generator)
-    else:
-        change_upper_threshold(rule, i, random_generator)
-
-
-def change_lower_threshold(rule, i, random_generator):
-    """New lower-threshold number (Eq. 3.5)."""
-    a = rule.lower[i]
-    b = rule.upper[i]
-    r = random_generator.rand()
-
-    if random_generator.rand() < 0.5:
-        rule.lower[i] = a - mutation_step(r, a)
-    else:
-        rule.lower[i] = a + mutation_step(r, b - a - 1)
+@njit
+def drop_string(population, k):
+    """DropString: removal of a random rule (only when the individual has at least 2)."""
+    n = population.n_rules[k]
+    if n < 2:
+        return
+    removed = np.random.randint(0, n)
+    for r in range(removed, n - 1):   # the rules after the removed one move one place left
+        copy_rule(population, k, r + 1, r)
+    population.n_rules[k] = n - 1
 
 
-def change_upper_threshold(rule, i, random_generator):
-    """New upper-threshold number (Eq. 3.7)."""
-    a = rule.lower[i]
-    b = rule.upper[i]
-    last = len(rule.attributes[i].thresholds) - 1
-    r = random_generator.rand()
+@njit
+def crossover(population, problem, k1, k2):
+    """Crossover (pp. 66–67): a random rule of each individual, each segment swapped with p = 0.5."""
+    r1 = np.random.randint(0, population.n_rules[k1])
+    r2 = np.random.randint(0, population.n_rules[k2])
+    for i in range(len(problem.is_numeric)):
+        if np.random.random() < 0.5:
+            if problem.is_numeric[i]:
+                population.lower[k1, r1, i], population.lower[k2, r2, i] = population.lower[k2, r2, i], population.lower[k1, r1, i]
+                population.upper[k1, r1, i], population.upper[k2, r2, i] = population.upper[k2, r2, i], population.upper[k1, r1, i]
+            else:
+                start = problem.value_offset[i]
+                for v in range(start, start + problem.n_values[i]):
+                    population.flags[k1, r1, v], population.flags[k2, r2, v] = population.flags[k2, r2, v], population.flags[k1, r1, v]
 
-    if random_generator.rand() < 0.5:
-        rule.upper[i] = b - mutation_step(r, b - a - 1)
-    else:
-        rule.upper[i] = b + mutation_step(r, last - b)
 
-
+@njit
 def mutation_step(r, distance):
-    """Threshold shift Δ(r, d) = ⌈d·(1 − r^0.3)⌉ (Eq. 3.6); small shifts are more frequent."""
+    """Δ(r, d) = ⌈d · (1 − r^0.3)⌉ (p. 68)."""
     if distance <= 0:
         return 0
-    return math.ceil(distance * (1 - r ** 0.3))
+    return int(math.ceil(distance * (1 - r ** 0.3)))
+
+
+@njit
+def mutate_segment(population, problem, k, r, i):
+    """Mutation of one segment (pp. 67–68; as mutate_segment): no test -> a random test,
+    a test -> removal (p = 0.5) or a change."""
+    if not has_test(population, problem, k, r, i):
+        if problem.is_numeric[i]:   # random test: two different threshold numbers, the smaller is the lower
+            a = np.random.randint(0, problem.n_thresholds[i])
+            b = np.random.randint(0, problem.n_thresholds[i] - 1)
+            if b >= a:
+                b += 1
+            population.lower[k, r, i] = min(a, b)
+            population.upper[k, r, i] = max(a, b)
+        else:
+            start = problem.value_offset[i]
+            for v in range(start, start + problem.n_values[i]):
+                population.flags[k, r, v] = 1 if np.random.random() < 0.5 else 0
+    elif np.random.random() < 0.5:   # removal of the test
+        if problem.is_numeric[i]:
+            population.lower[k, r, i] = 0
+            population.upper[k, r, i] = problem.n_thresholds[i] - 1
+        else:
+            start = problem.value_offset[i]
+            population.flags[k, r, start:start + problem.n_values[i]] = 1
+    elif not problem.is_numeric[i]:   # change of a nominal test: one flag flipped
+        v = problem.value_offset[i] + np.random.randint(0, problem.n_values[i])
+        population.flags[k, r, v] = 1 - population.flags[k, r, v]
+    else:                             # change of a numeric test: lower or upper threshold
+        a = population.lower[k, r, i]
+        b = population.upper[k, r, i]
+        if np.random.random() < 0.5:
+            step_r = np.random.random()
+            if np.random.random() < 0.5:
+                population.lower[k, r, i] = a - mutation_step(step_r, a)
+            else:
+                population.lower[k, r, i] = a + mutation_step(step_r, b - a - 1)
+        else:
+            step_r = np.random.random()
+            if np.random.random() < 0.5:
+                population.upper[k, r, i] = b - mutation_step(step_r, b - a - 1)
+            else:
+                population.upper[k, r, i] = b + mutation_step(step_r, problem.n_thresholds[i] - 1 - b)
+
+
+@njit
+def mutate(population, problem, k, p_mutation):
+    """Mutation: each segment of each rule changes with probability p_mutation."""
+    for r in range(population.n_rules[k]):
+        for i in range(len(problem.is_numeric)):
+            if np.random.random() < p_mutation:
+                mutate_segment(population, problem, k, r, i)

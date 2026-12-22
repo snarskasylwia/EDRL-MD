@@ -13,7 +13,7 @@ from edrl_md.data_summary import describe_dataset
 from edrl_md.settings import SEED
 from reporting import create_run_folder, save_settings, save_table, save_text
 
-# Datasets from data/ (2 classes) and shuttle from UCI (7 classes, evaluated on a test set –
+# Datasets from data/: german, heart-statlog and shuttle (7 classes, evaluated on a test set –
 # edrl_md/data.py: TEST_SIZES). RIPPER here learns rules for one class only, so its shuttle
 # result is not meaningful.
 DATASETS = ["german", "heart-statlog", "diabetes", "shuttle"]
@@ -44,7 +44,7 @@ def build_models(names, nominal_values):
 def cross_validate_models(models, dataset):
     """CV-10 of each model (accuracy and balanced accuracy); returns (summary, per-fold results)."""
     folds = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=SEED)
-    split = holdout_split(dataset, SEED)
+    split = holdout_split(dataset)
     if split is not None:  # test set instead of cross-validation (shuttle); the deviation will be 0
         folds = split
         print(f"\nTest set: {len(split[0][1])} examples (instead of cross-validation)")

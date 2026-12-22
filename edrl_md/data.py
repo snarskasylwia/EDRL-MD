@@ -1,4 +1,4 @@
-"""Loading datasets (ARFF files from data/, the UCI repository or OpenML) into a Dataset object.
+"""Loading datasets (ARFF files from data/ or OpenML) into a Dataset object.
 
 Nominal columns are encoded as category numbers (in the order of the ARFF header),
 missing values are NaN.
@@ -12,8 +12,6 @@ import pandas as pd
 
 from scipy.io import arff
 from sklearn.datasets import fetch_openml
-from sklearn.model_selection import train_test_split
-from ucimlrepo import fetch_ucirepo
 
 
 @dataclass
@@ -69,44 +67,35 @@ DATA_FOLDER = Path(__file__).parent.parent / "data"
 
 
 def load_dataset(name):
-    """Dataset from data/<name>.arff, from UCI (UCI_IDS) or from OpenML when the file is missing."""
+    """Dataset from data/<name>.arff, or from OpenML when the file is missing."""
     path = DATA_FOLDER / f"{name}.arff"
     if path.exists():
         return load_arff(path, name)
-    if name in UCI_IDS:
-        return load_uci(name)
     return load_openml(name)
 
 
-# Datasets downloaded from the UCI repository: name -> UCI dataset id.
-UCI_IDS = {"shuttle": 148}
-
 # Datasets evaluated on a separate test set in the dissertation (not by cross-validation):
-# name -> number of test examples. Shuttle: 43,500 training and 14,500 test examples (p. 126).
-TEST_SIZES = {"shuttle": 14500}
+# name -> number of test examples. The test rows are the last rows of the file, as in the UCI files
+# (shuttle: shuttle.trn + shuttle.tst, 43,500 + 14,500 examples, p. 126; Table 6.1, p. 110).
+TEST_SIZES = {"shuttle": 14500, "hypothyroid": 3428, "satimage": 2000}
+
+# Datasets without rules for the most frequent class, which is the default class – as in the
+# dissertation (p. 77; Appendix A.11: shuttle has no rules for class 1). Passed to the classifier
+# as skip_majority_class.
+SKIP_MAJORITY_CLASS = {"shuttle"}
 
 
-def load_uci(name):
-    """Dataset from the UCI repository (ucimlrepo), e.g. load_uci("shuttle"); downloaded on each call."""
-    data = fetch_ucirepo(id=UCI_IDS[name])
-    y = data.data.targets.iloc[:, 0].to_numpy()
-    X, names, nominal_values = prepare_features(data.data.features)
-    return Dataset(name, X, y, names, nominal_values, data.metadata.get("abstract", ""))
+def holdout_split(dataset):
+    """Original training/test split for datasets in TEST_SIZES, None for the others.
 
-
-def holdout_split(dataset, seed):
-    """Training/test split for datasets in TEST_SIZES, None for the others.
-
-    The dissertation does not say which shuttle examples are test examples, so the split is
-    random (fixed seed) and stratified – only the sizes match. Returned as a one-element list
+    The last TEST_SIZES[name] rows are the test part. Returned as a one-element list
     [(training rows, test rows)], which cross_validate accepts as cv.
     """
     if dataset.name not in TEST_SIZES:
         return None
-    rows = np.arange(len(dataset.y))
-    train_rows, test_rows = train_test_split(rows, test_size=TEST_SIZES[dataset.name],
-                                             stratify=dataset.y, random_state=seed)
-    return [(train_rows, test_rows)]
+    n_rows = len(dataset.y)
+    n_train = n_rows - TEST_SIZES[dataset.name]
+    return [(np.arange(0, n_train), np.arange(n_train, n_rows))]
 
 
 def load_arff(path, name=None):

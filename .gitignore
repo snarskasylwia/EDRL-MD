@@ -4,3 +4,8 @@ __pycache__/
 .pytest_cache/
 *.pyc
 results/
+
+# build of the OpenMP kernel (python setup.py build_ext --inplace)
+edrl_md/openmp_counting.c
+*.so
+build/

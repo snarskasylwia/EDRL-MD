@@ -25,7 +25,7 @@ from sklearn.model_selection import RepeatedStratifiedKFold, cross_validate
 
 from baselines.models import make_baseline_models
 from edrl_md import EDRLMDClassifier
-from edrl_md.data import TEST_SIZES, holdout_split, load_dataset
+from edrl_md.data import SKIP_MAJORITY_CLASS, TEST_SIZES, holdout_split, load_dataset
 from edrl_md.settings import N_TERM, SEED
 from reporting import create_run_folder, save_settings, save_table, save_text
 
@@ -100,6 +100,7 @@ def format_duration(seconds):
 def make_edrl_md(alpha, max_rules, dataset, n_term):
     """EDRL-MD with default parameters and the given pair (α, R_MAX)."""
     return EDRLMDClassifier(alpha=alpha, max_rules=max_rules, n_term=n_term,
+                            skip_majority_class=dataset.name in SKIP_MAJORITY_CLASS,
                             nominal_values=dataset.nominal_values, feature_names=dataset.names,
                             random_state=SEED)
 
@@ -203,7 +204,7 @@ def run_dataset(dataset_name, run_folder, start_time):
 
     folds = RepeatedStratifiedKFold(n_splits=N_FOLDS, n_repeats=N_REPEATS, random_state=SEED)
     train = dataset  # data for learning the rules and measuring complexity
-    split = holdout_split(dataset, SEED)
+    split = holdout_split(dataset)
     if split is not None:
         # Test set instead of 10×CV-10 (shuttle); rules from the training part, as in the dissertation (p. 145).
         folds = split

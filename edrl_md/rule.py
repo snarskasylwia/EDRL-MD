@@ -21,35 +21,21 @@ def compute_boundary_thresholds(values, is_positive):
     Returns a list from -inf to +inf, e.g. duration [6, 48, 12, 24, 60] with classes
     [T, F, T, F, T] -> [-inf, 18, 54, inf].
     """
-    classes_at_value = {}
+    values = np.asarray(values, dtype=float)
+    is_positive = np.asarray(is_positive, dtype=bool)
+    known = ~np.isnan(values)
+    # Distinct values (sorted) and, for each example, the number of its value on that list.
+    sorted_values, value_numbers = np.unique(values[known], return_inverse=True)
+    has_positive = np.zeros(len(sorted_values), dtype=bool)
+    has_negative = np.zeros(len(sorted_values), dtype=bool)
+    has_positive[value_numbers[is_positive[known]]] = True
+    has_negative[value_numbers[~is_positive[known]]] = True
 
-    for value, is_positive_example in zip(values, is_positive):
-        if math.isnan(value):
-            continue
-
-        if value not in classes_at_value:
-            classes_at_value[value] = set()
-
-        classes_at_value[value].add(bool(is_positive_example))
-
-
-    sorted_values = sorted(classes_at_value)
-    thresholds = [-math.inf]
-
-    for i in range(len(sorted_values) - 1):
-        left = sorted_values[i]
-        right = sorted_values[i + 1]
-
-        left_has_positive = True in classes_at_value[left]
-        left_has_negative = False in classes_at_value[left]
-        right_has_positive = True in classes_at_value[right]
-        right_has_negative = False in classes_at_value[right]
-
-        if (left_has_positive and right_has_negative) or (left_has_negative and right_has_positive):
-            thresholds.append((left + right) / 2)
-
-    thresholds.append(math.inf)
-    return thresholds
+    # Each value with the next one (all pairs at once): the class changes between them.
+    class_changes = ((has_positive[:-1] & has_negative[1:]) |
+                     (has_negative[:-1] & has_positive[1:]))
+    middles = (sorted_values[:-1] + sorted_values[1:]) / 2
+    return [-math.inf] + middles[class_changes].tolist() + [math.inf]
 
 
 def missing_values(X):
@@ -82,7 +68,7 @@ def build_attributes(X, names, nominal_values, is_positive):
     attributes = []
     for i in range(len(names)):
         if nominal_values[i] is None:
-            thresholds = compute_boundary_thresholds(X[:, i].tolist(), is_positive)
+            thresholds = compute_boundary_thresholds(X[:, i], is_positive)
             attributes.append(Attribute(names[i], thresholds=thresholds))
         else:
             attributes.append(Attribute(names[i], values=nominal_values[i]))

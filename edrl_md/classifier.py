@@ -21,6 +21,10 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
     """EDRL-MD classifier: an ordered list of rules + a default class.
 
     Default parameter values – edrl_md/settings.py.
+    n_threads – OpenMP threads for evaluating the individuals (kernel openmp_counting.pyx);
+    the rules are the same for any value.
+    skip_majority_class – True: no rules for the most frequent class, which becomes the default
+    class (p. 77; the dissertation does this for shuttle, Appendix A).
     nominal_values – for each column None (numeric) or the list of its values (nominal);
     feature_names – column names used in rule descriptions.
     After fit: rules_, default_class_, logbooks_ (evolution history of each class).
@@ -39,6 +43,8 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         c_max=defaults.C_MAX,
         n_term=defaults.N_TERM,
         tau=defaults.TAU,
+        n_threads=defaults.N_THREADS,
+        skip_majority_class=False,
         nominal_values=None,
         feature_names=None,
         random_state=None,
@@ -53,6 +59,8 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
         self.c_max = c_max
         self.n_term = n_term
         self.tau = tau
+        self.n_threads = n_threads
+        self.skip_majority_class = skip_majority_class
         self.nominal_values = nominal_values
         self.feature_names = feature_names
         self.random_state = random_state
@@ -75,26 +83,36 @@ class EDRLMDClassifier(ClassifierMixin, BaseEstimator):
             p_crossover=self.p_crossover,
             c_max=self.c_max,
             n_term=self.n_term,
+            n_threads=self.n_threads,
         )
 
         all_rules = []
         self.logbooks_ = {}
-        for target_class in self.classes_:
-            is_positive = y == target_class
-            attributes = build_attributes(X, names, nominal_values, is_positive)
-            data = EvolutionData(X, is_positive, attributes, target_class)
-            rules, logbook = self._learn_class_rules(data, settings, random_generator)
+        # Option from p. 77: the most frequent class without an evolution (None = every class).
+        skipped_class = self._most_frequent_class(y) if self.skip_majority_class else None
+        target_classes = [c for c in self.classes_ if c != skipped_class]
+        for target_class in target_classes:
+            # Seed of the Numba generator for this evolution, drawn from random_state.
+            seed = int(random_generator.randint(2**31 - 1))
+            rules, logbook = self._learn_class_rules(X, y == target_class, names, nominal_values, target_class,
+                                                     settings, seed)
             all_rules.extend(rules)
             self.logbooks_[target_class] = logbook
 
         self.rules_ = determine_rule_order(all_rules, X, y)
 
-        self.default_class_ = self._choose_default_class(X, y)
+        if skipped_class is not None:
+            self.default_class_ = skipped_class
+        else:
+            self.default_class_ = self._choose_default_class(X, y)
         return self
 
-    def _learn_class_rules(self, data, settings, random_generator):
+    def _learn_class_rules(self, X, is_positive, names, nominal_values, target_class, settings, seed):
         """Evolution for one class + τ pruning; returns (rules, logbook)."""
-        best, logbook = evolve_rule_set(data, settings, random_generator)
+        # Boundary thresholds depend on the class, so the column description is built per class.
+        attributes = build_attributes(X, names, nominal_values, is_positive)
+        data = EvolutionData(X, is_positive, attributes, target_class)
+        best, logbook = evolve_rule_set(data, settings, seed)
         pruned = prune_rule_set(best, data.X, data.is_positive, self.tau)
         return pruned.rules, logbook
 

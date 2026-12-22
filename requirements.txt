@@ -5,6 +5,7 @@ scikit-learn
 deap
 wittgenstein
 imodels
-ucimlrepo
 charset-normalizer
 pytest
+cython
+numba

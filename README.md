@@ -3,8 +3,11 @@
 A Python implementation of EDRL-MD – evolutionary induction of decision rules with multivariate
 discretization – from the doctoral dissertation of W. Kwedlo (2003). The original
 system was written in C++; this implementation is in Python and follows the scikit-learn
-interface (`fit` / `predict`). The repository also reproduces the experiment from the
-dissertation and compares EDRL-MD with other rule-based classifiers (CART, RIPPER, FIGS).
+interface (`fit` / `predict`). As in Chapter 5 of the dissertation, the fitness evaluation is
+parallel: the training set is split into parts evaluated by separate threads (OpenMP kernel in
+Cython); the rules are the same for any number of threads. The repository also reproduces the
+experiment from the dissertation and compares EDRL-MD with other rule-based classifiers (CART,
+RIPPER, FIGS).
 
 The project is part of research on federated learning of decision rules.
 
@@ -12,7 +15,12 @@ The project is part of research on federated learning of decision rules.
 
 ```bash
 pip install -r requirements.txt
+python setup.py build_ext --inplace
 ```
+
+The second line builds the OpenMP kernel (`edrl_md/openmp_counting.pyx`) – once, and after every
+change of that file. On macOS install OpenMP first: `brew install libomp`. On Linux gcc supports
+OpenMP out of the box.
 
 Requires Python 3.10+.
 
@@ -25,13 +33,15 @@ from edrl_md.data import load_dataset
 dataset = load_dataset("heart-statlog")
 model = EDRLMDClassifier(alpha=0.01, max_rules=2, n_term=2000,
                          nominal_values=dataset.nominal_values, feature_names=dataset.names,
-                         random_state=1)
+                         n_threads=4, random_state=1)
 model.fit(dataset.X, dataset.y)
 print(model.describe_rules())
 print(model.complexity())   # (number of rules, number of tests)
 ```
 
-Default parameters (Table 6.2 of the dissertation) are in `edrl_md/settings.py`.
+Default parameters (Table 6.2 of the dissertation) are in `edrl_md/settings.py`. `n_threads` – number of
+OpenMP threads for the fitness evaluation (default 1); `skip_majority_class=True` – no rules for the most
+frequent class, which becomes the default class (p. 77 of the dissertation; used for shuttle).
 
 ## Using your own data
 
@@ -75,7 +85,6 @@ only two classes.
 |---|---|---|
 | `experiment_reference.py` | reproduction of the experiment from the dissertation: tuning of α and R_MAX, 10×CV-10, N_TERM = 2000, baseline classifiers on the same folds, comparison with the results of the dissertation | several to over a dozen hours per dataset |
 | `example_classifiers.py` | quick comparison of the classifiers (CV-10, N_TERM = 100) | a few minutes |
-| `example_evolution.py` | the evolution step by step: operators, selection, elitist model, pruning | about a minute |
 
 Results are saved in `results/<date_time>_<script>/` (CSV files for Excel and text files).
 The diabetes dataset is not included in the repository – see "Data".
@@ -110,18 +119,20 @@ A full run of `experiment_reference.py` for the three datasets took about 23 h o
 python -m pytest
 ```
 
-35 unit tests (a few seconds; the diabetes test is skipped when the file is missing): rules and
-coverage, fitness f, operators, scaling and roulette, reproducibility with the same seed, and
-agreement of the datasets in `data/` with the dissertation (see "Validation against the
-dissertation").
+About 55 unit tests (a few seconds; the tests of datasets that are not in `data/` are skipped): rules
+and coverage, fitness f, operators, scaling and roulette, the OpenMP kernel (the same results for any
+number of threads), reproducibility with the same seed, and agreement of the datasets in `data/` with
+the dissertation (see "Validation against the dissertation"). The tests need the built kernel.
 
 ## Structure
 
 ```
-edrl_md/        the algorithm: rule, rule set, operators, evolution (DEAP), classifier, data
+edrl_md/        the algorithm: rule, rule set, operators (Numba), evolution (DEAP loop skeleton),
+                OpenMP kernel for the fitness evaluation (Cython), classifier, data
 baselines/      baseline classifiers: random, CART, RIPPER, FIGS
-data/           german (numeric version) and heart-statlog datasets (ARFF)
+data/           german (numeric version), heart-statlog and shuttle datasets (ARFF)
 tests/          unit tests (pytest)
+setup.py        build of the OpenMP kernel
 reporting.py    saving results to results/
 ```
 
@@ -131,13 +142,16 @@ reporting.py    saving results to results/
 |---|---|---|
 | `german.arff` | Statlog (German Credit Data), numeric version: 1000 × 24 | UCI Machine Learning Repository, data author: H. Hofmann |
 | `heart-statlog.arff` | Statlog (Heart): 270 × 13 | UCI Machine Learning Repository |
+| `shuttle.arff` | Statlog (Shuttle): 58,000 × 9, 7 classes | UCI Machine Learning Repository, data: J. Catlett, NASA |
 
-Each dataset is described in the comments at the top of its ARFF file. Both datasets are
+Each dataset is described in the comments at the top of its ARFF file. All three datasets are
 available in the UCI Machine Learning Repository under the CC BY 4.0 license:
 
 - Hofmann, H. (1994). Statlog (German Credit Data) [Dataset]. UCI Machine Learning Repository.
   https://doi.org/10.24432/C5NC77 (file `german.data-numeric`)
 - Statlog (Heart) [Dataset]. UCI Machine Learning Repository. https://doi.org/10.24432/C57303
+- Statlog (Shuttle) [Dataset]. UCI Machine Learning Repository.
+  https://archive.ics.uci.edu/dataset/148/statlog+shuttle (files `shuttle.trn` and `shuttle.tst`)
 
 **diabetes (Pima Indians Diabetes, 768 × 8)** – a dataset of the National Institute of Diabetes
 and Digestive and Kidney Diseases with an unspecified license, therefore not included.
@@ -145,12 +159,11 @@ Without `data/diabetes.arff` the scripts download it automatically from OpenML (
 version 1). Alternatively, save the `diabetes.arff` file from the Weka distribution there
 (the same version: classes `tested_positive` / `tested_negative`).
 
-**shuttle (Statlog (Shuttle), 58,000 × 9, 7 classes)** – not stored in `data/`; `load_dataset("shuttle")`
-downloads it from the UCI Machine Learning Repository with `ucimlrepo` (dataset id 148,
-https://archive.ics.uci.edu/dataset/148/statlog+shuttle). As in the dissertation, it is evaluated on a
-test set of 14,500 examples instead of cross-validation; the split is random and stratified
-(`edrl_md/data.py`: `TEST_SIZES`, `holdout_split`), because the original split is not available
-through `ucimlrepo`.
+**shuttle** – `data/shuttle.arff` joins the UCI files `shuttle.trn` (43,500 training examples) and
+`shuttle.tst` (14,500 test examples) in this order. As in the dissertation, it is evaluated on this
+original test set instead of cross-validation (`edrl_md/data.py`: `TEST_SIZES`, `holdout_split`), and
+there are no rules for the most frequent class 1, which is the default class (Appendix A.11;
+`SKIP_MAJORITY_CLASS`).
 
 ## Reference
 

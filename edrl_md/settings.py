@@ -24,6 +24,9 @@ MAX_RULES = 10
 
 SEED = 1
 
+# OpenMP threads for evaluating the individuals (kernel openmp_counting.pyx)
+N_THREADS = 1
+
 
 @dataclass
 class EvolutionSettings:
@@ -38,3 +41,4 @@ class EvolutionSettings:
     p_crossover: float = P_CROSSOVER
     c_max: float = C_MAX
     n_term: int = N_TERM
+    n_threads: int = N_THREADS

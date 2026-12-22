@@ -25,6 +25,17 @@ class RuleSet:
         return total
 
 
+def rule_set_fingerprint(rule_set):
+    """Fingerprint of the rule set: the fingerprints of its rules (Rule.fingerprint) as a tuple.
+
+    Same fingerprint = same rules, so the same fitness and coverage (used by tests).
+    """
+    keys = []
+    for rule in rule_set.rules:
+        keys.append(rule.fingerprint())
+    return tuple(keys)
+
+
 def count_covered(rule_set, X, is_positive):
     """Number of covered positive and negative examples: (pos, neg)."""
     covered = rule_set.covers(X)
@@ -38,16 +49,18 @@ def fitness(rule_set, X, is_positive, alpha):
 
     Pr = (pos + NEG − neg) / (POS + NEG), Compl = L(RS) / N + 1 (N – number of columns).
     """
-    all_positive = int(np.count_nonzero(is_positive))
-    all_negative = len(is_positive) - all_positive
-
     pos, neg = count_covered(rule_set, X, is_positive)
+    all_positive = int(np.count_nonzero(is_positive))
+    return fitness_from_counts(rule_set, pos, neg, all_positive, len(is_positive) - all_positive, len(X[0]), alpha)
 
+
+def fitness_from_counts(rule_set, pos, neg, all_positive, all_negative, n_attributes, alpha):
+    """Fitness f = Pr − α·Compl from ready counts pos and neg (Eqs. 3.1, 3.3, 3.4).
+
+    The evolution computes the same formula (store_scores in evolution.py) from the OpenMP kernel counts.
+    """
     accuracy = (pos + all_negative - neg) / (all_positive + all_negative)
-
-    n_attributes = len(X[0])
     complexity = rule_set.complexity_weight() / n_attributes + 1
-
     return accuracy - alpha * complexity
 
 
