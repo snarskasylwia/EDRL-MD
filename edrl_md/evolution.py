@@ -53,9 +53,9 @@ from edrl_md.rule import Rule, build_attributes
 from edrl_md.rule_set import RuleSet
 from edrl_md.settings import EvolutionSettings
 
-# Named tuples (Numba understands them): Problem – constant data of one evolution;
+# Named tuples (Numba understands them): DataArrays – constant data of one evolution;
 # Population – the population (changed in place).
-Problem = namedtuple("Problem", ["X", "is_positive", "positive_numbers", "negative_numbers", "is_numeric",
+DataArrays = namedtuple("DataArrays", ["X", "codes", "is_positive", "positive_numbers", "negative_numbers", "is_numeric",
                                  "n_thresholds", "thresholds", "n_values", "value_offset", "block_first_chunk",
                                  "chunk_start", "chunk_positives"])
 Population = namedtuple("Population", ["lower", "upper", "flags", "n_rules", "scores", "e_plus", "e_minus"])
@@ -72,14 +72,16 @@ class EvolutionData:
 
 
 # A chunk of data has at most this many rows. The kernel counts e+ / e− candidates per chunk,
-# so draw_example scans at most CHUNK_SIZE rows, not a whole block.
+# so draw_example scans at most CHUNK_SIZE rows, not a whole block. With several threads smaller chunks are
+# faster (measured on epyc). The chunk size does not change the result.
 CHUNK_SIZE = 1024
+CHUNK_SIZE_THREADS = 512   # when n_threads > 1
 
 
 def split_rows(n_rows, n_blocks, chunk_size=CHUNK_SIZE):
     """Split of the rows into blocks (block b: b·N // n_blocks … (b + 1)·N // n_blocks − 1) and chunks.
 
-    Returns (block_first_chunk, chunk_start), see make_problem.
+    Returns (block_first_chunk, chunk_start), see make_data_arrays.
     Example: split_rows(10, 2, 3) -> ([0, 2, 4], [0, 3, 5, 8, 10])
     """
     chunk_start, block_first_chunk = [], []
@@ -91,7 +93,30 @@ def split_rows(n_rows, n_blocks, chunk_size=CHUNK_SIZE):
     return np.array(block_first_chunk, dtype=np.intc), np.array(chunk_start, dtype=np.intc)
 
 
-def make_problem(data, n_blocks=1, chunk_size=CHUNK_SIZE):
+def make_codes(X, thresholds, n_thresholds, value_offset):
+    """The data as codes for the kernel: codes[i, example] – the COLUMNS of the table as rows.
+
+    Numeric column: position of the value among the thresholds – 2n when the value equals threshold n,
+    2n + 1 when it lies between thresholds n and n + 1. Then "threshold a < value < threshold b" is exactly
+    "2a < code < 2b". Nominal column: the value number. Missing value: the largest number of the type.
+    Example: thresholds [-inf, 18, 54, +inf], duration [6, 48, 18, 60, missing] -> [1, 3, 2, 5, 65535]
+    """
+    codes = np.zeros((X.shape[1], X.shape[0]), dtype=np.int64)
+    for i in range(X.shape[1]):
+        known = ~np.isnan(X[:, i])
+        values = X[known, i]
+        if value_offset[i] >= 0:
+            codes[i, known] = values.astype(np.int64)
+        else:
+            column_thresholds = thresholds[i, :n_thresholds[i]]
+            position = np.searchsorted(column_thresholds, values, side="left")   # number of thresholds < value
+            codes[i, known] = 2 * position - (column_thresholds[position] != values)
+        codes[i, ~known] = -1
+    dtype = np.uint16 if max(codes.max(), 2 * int(n_thresholds.max())) < np.iinfo(np.uint16).max else np.uint32
+    return np.where(codes < 0, np.iinfo(dtype).max, codes).astype(dtype)
+
+
+def make_data_arrays(data, n_blocks=1, chunk_size=CHUNK_SIZE):
     """Evolution data (EvolutionData) as arrays for Numba and the OpenMP kernel.
 
     thresholds[i, :] – thresholds of numeric column i (padded with +inf), n_thresholds[i] – their number
@@ -120,18 +145,20 @@ def make_problem(data, n_blocks=1, chunk_size=CHUNK_SIZE):
     block_first_chunk, chunk_start = split_rows(len(is_positive), n_blocks, chunk_size)
     chunk_positives = np.array([is_positive[chunk_start[c]:chunk_start[c + 1]].sum()
                                 for c in range(len(chunk_start) - 1)], dtype=np.int64)
-    return Problem(X=np.ascontiguousarray(data.X, dtype=np.float64), is_positive=is_positive.astype(np.uint8),
-                   positive_numbers=np.flatnonzero(is_positive), negative_numbers=np.flatnonzero(~is_positive),
+    X = np.ascontiguousarray(data.X, dtype=np.float64)
+    return DataArrays(X=X, codes=make_codes(X, thresholds, n_thresholds, value_offset),
+                   is_positive=is_positive.astype(np.uint8), positive_numbers=np.flatnonzero(is_positive),
+                   negative_numbers=np.flatnonzero(~is_positive),
                    is_numeric=is_numeric, n_thresholds=n_thresholds, thresholds=thresholds,
                    n_values=n_values, value_offset=value_offset,
                    block_first_chunk=block_first_chunk, chunk_start=chunk_start,
                    chunk_positives=chunk_positives)
 
 
-def new_population(problem, size, max_rules):
+def new_population(data_arrays, size, max_rules):
     """Empty population: `size` individuals with at most `max_rules` rules each."""
-    n_columns = len(problem.is_numeric)
-    n_flags = max(int(problem.n_values.sum()), 1)
+    n_columns = len(data_arrays.is_numeric)
+    n_flags = max(int(data_arrays.n_values.sum()), 1)
     return Population(lower=np.zeros((size, max_rules, n_columns), dtype=np.int32),
                       upper=np.zeros((size, max_rules, n_columns), dtype=np.int32),
                       flags=np.ones((size, max_rules, n_flags), dtype=np.uint8),
@@ -147,19 +174,19 @@ def seed_random(seed):
 
 
 @njit
-def recombine(population, problem, p_insert_remove, p_drop, p_mutation, p_crossover, max_rules):
+def recombine(population, data_arrays, p_insert_remove, p_drop, p_mutation, p_crossover, max_rules):
     """Alg. 3.1 (p. 74): InsertPositive/RemoveNegative, DropString, mutation – for each individual in turn;
     then crossover of randomly paired individuals."""
     size = len(population.n_rules)
     for k in range(size):
         if np.random.random() < p_insert_remove:
             if np.random.random() < 0.5:
-                insert_positive(population, problem, k, max_rules)
+                insert_positive(population, data_arrays, k, max_rules)
             else:
-                remove_negative(population, problem, k)
+                remove_negative(population, data_arrays, k)
         if np.random.random() < p_drop:
             drop_string(population, k)
-        mutate(population, problem, k, p_mutation)
+        mutate(population, data_arrays, k, p_mutation)
     pool = np.empty(size, dtype=np.int64)
     n_pool = 0
     for k in range(size):
@@ -168,19 +195,19 @@ def recombine(population, problem, p_insert_remove, p_drop, p_mutation, p_crosso
             n_pool += 1
     pool = np.random.permutation(pool[:n_pool])
     for pair in range(0, n_pool - 1, 2):
-        crossover(population, problem, pool[pair], pool[pair + 1])
+        crossover(population, data_arrays, pool[pair], pool[pair + 1])
 
 
 @njit
-def create_initial_population(population, problem):
+def create_initial_population(population, data_arrays):
     """Initial population (p. 65): each individual = one rule around a random positive example."""
     for k in range(len(population.n_rules)):
-        number = problem.positive_numbers[np.random.randint(0, len(problem.positive_numbers))]
-        rule_around_example(population, problem, k, 0, problem.X[number])
+        number = data_arrays.positive_numbers[np.random.randint(0, len(data_arrays.positive_numbers))]
+        rule_around_example(population, data_arrays, k, 0, data_arrays.X[number])
         population.n_rules[k] = 1
 
 
-@njit
+@njit(inline="always")
 def copy_individual(source, source_k, target, target_k):
     """Copy of an individual together with its fitness and drawn e+, e−."""
     target.lower[target_k] = source.lower[source_k]
@@ -244,36 +271,53 @@ def update_elite(population, elite):
 
 
 @njit
-def flatten_population(population, problem):
+def flatten_population(population, data_arrays):
     """Rules of all individuals in arrays for the kernel (openmp_counting.pyx).
 
-    All rules lie one under another (row = rule); the rules of individual k are rows
-    set_start[k] .. set_start[k + 1] − 1. In a nominal column lower/upper stay -inf/inf,
-    in a numeric column allowed stays 1.
+    All rules lie one after another; the rules of individual k are set_start[k] .. set_start[k + 1] − 1.
+    The tests of rule r are rows test_start[r] .. test_start[r + 1] − 1 of the array tests – only the columns
+    on which the rule really has a test:
+      tests[t] = [column number, 2 · lower threshold number, 2 · upper threshold number]   (codes: make_codes).
+    In a nominal column the thresholds are not used (0); the allowed values are in allowed[r, :].
     """
-    n_columns = len(problem.is_numeric)
+    n_columns = len(data_arrays.is_numeric)
     size = len(population.n_rules)
     set_start = np.zeros(size + 1, dtype=np.intc)
     for k in range(size):
         set_start[k + 1] = set_start[k] + population.n_rules[k]
     n_rules = set_start[-1]
-    lower = np.full((n_rules, n_columns), -np.inf)
-    upper = np.full((n_rules, n_columns), np.inf)
+    test_start = np.zeros(n_rules + 1, dtype=np.intc)
+    tests = np.zeros((n_rules * n_columns, 3), dtype=np.intc)
     allowed = np.ones((n_rules, population.flags.shape[2]), dtype=np.uint8)
     row = 0
+    n_tests = 0
     for k in range(size):
+        lower, upper, flags = population.lower[k], population.upper[k], population.flags[k]   # rules of individual k
         for r in range(population.n_rules[k]):
             for i in range(n_columns):
-                if problem.is_numeric[i]:
-                    lower[row, i] = problem.thresholds[i, population.lower[k, r, i]]
-                    upper[row, i] = problem.thresholds[i, population.upper[k, r, i]]
-            allowed[row, :] = population.flags[k, r, :]
+                if data_arrays.is_numeric[i]:
+                    if lower[r, i] > 0 or upper[r, i] < data_arrays.n_thresholds[i] - 1:
+                        tests[n_tests, 0] = i
+                        tests[n_tests, 1] = 2 * lower[r, i]
+                        tests[n_tests, 2] = 2 * upper[r, i]
+                        n_tests += 1
+                else:
+                    start = data_arrays.value_offset[i]
+                    has_test = False
+                    for v in range(start, start + data_arrays.n_values[i]):
+                        allowed[row, v] = flags[r, v]
+                        if flags[r, v] == 0:
+                            has_test = True
+                    if has_test:
+                        tests[n_tests, 0] = i
+                        n_tests += 1
             row += 1
-    return lower, upper, allowed, set_start
+            test_start[row] = n_tests
+    return set_start, test_start, tests, allowed
 
 
-@njit
-def complexity_weight(population, problem, k):
+@njit(inline="always")
+def complexity_weight(population, data_arrays, k):
     """Sum of the test weights of an individual (Eq. 3.3): nominal 1, two-sided 1, one-sided 0.5.
 
     The tests are checked directly on the arrays: calling has_test for every rule and column cost
@@ -282,23 +326,23 @@ def complexity_weight(population, problem, k):
     lower, upper, flags = population.lower[k], population.upper[k], population.flags[k]
     total = 0.0
     for r in range(population.n_rules[k]):
-        for i in range(len(problem.is_numeric)):
-            if problem.is_numeric[i]:
+        for i in range(len(data_arrays.is_numeric)):
+            if data_arrays.is_numeric[i]:
                 has_lower = lower[r, i] > 0
-                has_upper = upper[r, i] < problem.n_thresholds[i] - 1
+                has_upper = upper[r, i] < data_arrays.n_thresholds[i] - 1
                 if has_lower and has_upper:
                     total += 1.0
                 elif has_lower or has_upper:
                     total += 0.5
             else:
-                start = problem.value_offset[i]
-                if flags[r, start:start + problem.n_values[i]].min() == 0:   # some value not allowed
+                start = data_arrays.value_offset[i]
+                if flags[r, start:start + data_arrays.n_values[i]].min() == 0:   # some value not allowed
                     total += 1.0
     return total
 
 
-@njit
-def draw_example(problem, masks, counts, s, column, n_candidates, want_positive, want_covered):
+@njit(inline="always")
+def draw_example(data_arrays, masks, counts, s, column, n_candidates, want_positive):
     """Random example among the n_candidates candidates of rule set s (each with the same chance); −1 if none.
 
     Candidate: an uncovered positive (e+) or a covered negative (e−). First a chunk – with probability
@@ -309,100 +353,119 @@ def draw_example(problem, masks, counts, s, column, n_candidates, want_positive,
     if n_candidates == 0:
         return -1
     chosen = np.random.randint(0, n_candidates)
-    for c in range(len(problem.chunk_start) - 1):
+    # Candidate = example with first[i] > second[i] (1 > 0): positive and uncovered, or covered and negative.
+    if want_positive:
+        first, second = data_arrays.is_positive, masks[s]
+    else:
+        first, second = masks[s], data_arrays.is_positive
+    for c in range(len(data_arrays.chunk_start) - 1):
         if want_positive:   # uncovered positives in the chunk = positives of the chunk − covered positives
-            in_chunk = problem.chunk_positives[c] - counts[c, column]
+            in_chunk = data_arrays.chunk_positives[c] - counts[c, column]
         else:
             in_chunk = counts[c, column]
         if chosen >= in_chunk:
             chosen -= in_chunk
             continue
-        for i in range(problem.chunk_start[c], problem.chunk_start[c + 1]):
-            if (problem.is_positive[i] == 1) == want_positive and (masks[s, i] == 1) == want_covered:
-                if chosen == 0:
-                    return i
-                chosen -= 1
+        # In the chunk: first the number of candidates in every 64 rows (a loop without "if" – the processor
+        # counts them all at once), then row by row only in the 64 rows that hold the drawn candidate.
+        end = data_arrays.chunk_start[c + 1]
+        for start in range(data_arrays.chunk_start[c], end, 64):
+            stop = min(start + 64, end)
+            in_part = 0
+            for i in range(start, stop):
+                in_part += first[i] > second[i]
+            if chosen >= in_part:
+                chosen -= in_part
+                continue
+            for i in range(start, stop):
+                if first[i] > second[i]:
+                    if chosen == 0:
+                        return i
+                    chosen -= 1
     return -1
 
 
 @njit
-def store_scores(population, problem, pos_counts, neg_counts, masks, counts, alpha, all_positive, all_negative):
+def store_scores(population, data_arrays, pos_counts, neg_counts, masks, counts, alpha, all_positive, all_negative):
     """Fitness f = Pr − α·Compl of each individual (5.5.1, step 5) + drawn e+ and e− (5.5.2)."""
-    n_columns = len(problem.is_numeric)
+    n_columns = len(data_arrays.is_numeric)
     for k in range(len(population.n_rules)):
         accuracy = (pos_counts[k] + all_negative - neg_counts[k]) / (all_positive + all_negative)
-        complexity = complexity_weight(population, problem, k) / n_columns + 1
+        complexity = complexity_weight(population, data_arrays, k) / n_columns + 1
         population.scores[k] = accuracy - alpha * complexity
-        population.e_plus[k] = draw_example(problem, masks, counts, k, 2 * k, all_positive - pos_counts[k],
-                                            True, False)
-        population.e_minus[k] = draw_example(problem, masks, counts, k, 2 * k + 1, neg_counts[k], False, True)
+        population.e_plus[k] = draw_example(data_arrays, masks, counts, k, 2 * k, all_positive - pos_counts[k], True)
+        population.e_minus[k] = draw_example(data_arrays, masks, counts, k, 2 * k + 1, neg_counts[k], False)
 
 
-def evaluate(population, problem, alpha, n_threads, masks=None):
+def count_population(population, data_arrays, n_threads, masks=None):
+    """OpenMP kernel for the whole population: (pos, neg, masks, chunk counters) – see openmp_counting.pyx."""
+    set_start, test_start, tests, allowed = flatten_population(population, data_arrays)
+    return kernel.count_pos_neg(data_arrays.codes, data_arrays.is_positive, data_arrays.value_offset, set_start, test_start,
+                                tests, allowed, data_arrays.block_first_chunk, data_arrays.chunk_start, n_threads, masks)
+
+
+def evaluate(population, data_arrays, alpha, n_threads, masks=None):
     """Evaluation of all individuals – one OpenMP kernel call per generation (5.5.1).
 
     masks – array for the coverage masks, reused in every generation (evolve_rule_set);
     None = a new array.
     """
-    lower, upper, allowed, set_start = flatten_population(population, problem)
-    pos_counts, neg_counts, masks, counts = kernel.count_pos_neg(
-        problem.X, problem.is_positive, lower, upper, allowed, problem.value_offset, set_start,
-        problem.block_first_chunk, problem.chunk_start, n_threads, masks)
-    all_positive = len(problem.positive_numbers)
-    store_scores(population, problem, pos_counts, neg_counts, masks, counts, alpha,
-                 all_positive, len(problem.X) - all_positive)
+    pos_counts, neg_counts, masks, counts = count_population(population, data_arrays, n_threads, masks)
+    all_positive = len(data_arrays.positive_numbers)
+    store_scores(population, data_arrays, pos_counts, neg_counts, masks, counts, alpha,
+                 all_positive, len(data_arrays.X) - all_positive)
 
 
-def to_rule_set(population, problem, k, attributes, target_class):
+def to_rule_set(population, data_arrays, k, attributes, target_class):
     """Individual k as a RuleSet of Rule objects (for pruning, rule descriptions, predict)."""
     rules = []
-    nominal_columns = [i for i in range(len(attributes)) if not problem.is_numeric[i]]
+    nominal_columns = [i for i in range(len(attributes)) if not data_arrays.is_numeric[i]]
     for r in range(int(population.n_rules[k])):
         lower, upper, flags = [], [], []
         for i in range(len(attributes)):
-            if problem.is_numeric[i]:
+            if data_arrays.is_numeric[i]:
                 lower.append(int(population.lower[k, r, i]))
                 upper.append(int(population.upper[k, r, i]))
                 flags.append(None)
             else:
-                start = problem.value_offset[i]
+                start = data_arrays.value_offset[i]
                 lower.append(None)
                 upper.append(None)
-                flags.append([bool(f) for f in population.flags[k, r, start:start + problem.n_values[i]]])
+                flags.append([bool(f) for f in population.flags[k, r, start:start + data_arrays.n_values[i]]])
         rules.append(Rule(attributes, target_class, lower, upper, flags, nominal_columns))
     return RuleSet(rules, target_class)
 
 
-def to_population(rule_sets, problem, max_rules):
+def to_population(rule_sets, data_arrays, max_rules):
     """List of RuleSet -> population in arrays (for tests: an individual built from Rule objects)."""
-    population = new_population(problem, len(rule_sets), max_rules)
+    population = new_population(data_arrays, len(rule_sets), max_rules)
     for k, rule_set in enumerate(rule_sets):
         population.n_rules[k] = len(rule_set.rules)
         for r, rule in enumerate(rule_set.rules):
-            for i in range(len(problem.is_numeric)):
-                if problem.is_numeric[i]:
+            for i in range(len(data_arrays.is_numeric)):
+                if data_arrays.is_numeric[i]:
                     population.lower[k, r, i] = rule.lower[i]
                     population.upper[k, r, i] = rule.upper[i]
                 else:
-                    start = problem.value_offset[i]
-                    population.flags[k, r, start:start + problem.n_values[i]] = rule.flags[i]
+                    start = data_arrays.value_offset[i]
+                    population.flags[k, r, start:start + data_arrays.n_values[i]] = rule.flags[i]
     return population
 
 
-def make_toolbox(problem, settings, masks):
+def make_toolbox(data_arrays, settings, masks):
     """Steps of the evolutionary algorithm (pp. 73–75) in a DEAP Toolbox, under fixed names.
 
     register stores each function together with its constant arguments (data, settings), so the loop
     passes only the population, e.g. toolbox.select(population, spare).
     """
-    p_mutation = settings.p_mutation if settings.p_mutation is not None else 1 / len(problem.is_numeric)
+    p_mutation = settings.p_mutation if settings.p_mutation is not None else 1 / len(data_arrays.is_numeric)
     toolbox = base.Toolbox()
-    toolbox.register("population", new_population, problem, max_rules=settings.max_rules)
-    toolbox.register("initialize", create_initial_population, problem=problem)
-    toolbox.register("evaluate", evaluate, problem=problem, alpha=settings.alpha, n_threads=settings.n_threads,
+    toolbox.register("population", new_population, data_arrays, max_rules=settings.max_rules)
+    toolbox.register("initialize", create_initial_population, data_arrays=data_arrays)
+    toolbox.register("evaluate", evaluate, data_arrays=data_arrays, alpha=settings.alpha, n_threads=settings.n_threads,
                      masks=masks)
     toolbox.register("select", select, c_max=settings.c_max)
-    toolbox.register("recombine", recombine, problem=problem, p_insert_remove=settings.p_insert_remove,
+    toolbox.register("recombine", recombine, data_arrays=data_arrays, p_insert_remove=settings.p_insert_remove,
                      p_drop=settings.p_drop, p_mutation=p_mutation, p_crossover=settings.p_crossover,
                      max_rules=settings.max_rules)
     toolbox.register("elitism", apply_elitism)
@@ -427,11 +490,12 @@ def evolve_rule_set(data, settings, seed, verbose=False):
     data – EvolutionData, settings – EvolutionSettings, seed – seed of the Numba generator.
     Returns (best RuleSet, DEAP logbook with the best and average fitness of every generation).
     """
-    problem = make_problem(data, settings.n_threads)   # as many data blocks as threads
+    # As many data blocks as threads.
+    data_arrays = make_data_arrays(data, settings.n_threads, CHUNK_SIZE if settings.n_threads == 1 else CHUNK_SIZE_THREADS)
     size = settings.population_size
     # One mask array for the whole evolution – no memory allocation in every generation.
-    masks = np.empty((size, len(problem.X)), dtype=np.uint8)
-    toolbox = make_toolbox(problem, settings, masks)
+    masks = np.empty((size, len(data_arrays.X)), dtype=np.uint8)
+    toolbox = make_toolbox(data_arrays, settings, masks)
     statistics = make_statistics()
     population = toolbox.population(size)
     spare = toolbox.population(size)   # second population: selection copies into it
@@ -464,7 +528,7 @@ def evolve_rule_set(data, settings, seed, verbose=False):
             generations_without_improvement = 0
         else:
             generations_without_improvement += 1
-    return to_rule_set(elite, problem, 0, data.attributes, data.target_class), logbook
+    return to_rule_set(elite, data_arrays, 0, data.attributes, data.target_class), logbook
 
 
 def warm_up():

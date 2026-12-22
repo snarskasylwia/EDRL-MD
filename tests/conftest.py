@@ -12,7 +12,7 @@ import numpy as np
 import pytest
 
 from edrl_md.data import load_dataset
-from edrl_md.evolution import EvolutionData, make_problem, new_population, seed_random, to_rule_set
+from edrl_md.evolution import EvolutionData, make_data_arrays, new_population, seed_random, to_rule_set
 from edrl_md.operators import mutate, rule_around_example
 from edrl_md.rule import Attribute, Rule, build_attributes
 
@@ -57,13 +57,13 @@ def german_with_missing_values(n_sets):
     is_positive = dataset.y == "good"
     attributes = build_attributes(X, dataset.names, dataset.nominal_values, is_positive)
     data = EvolutionData(X, is_positive, attributes, "good")
-    problem = make_problem(data)
-    population = new_population(problem, n_sets, 3)
+    data_arrays = make_data_arrays(data)
+    population = new_population(data_arrays, n_sets, 3)
     seed_random(0)
     for k in range(n_sets):
         population.n_rules[k] = random_generator.randint(1, 4)
         for r in range(population.n_rules[k]):
-            rule_around_example(population, problem, k, r, problem.X[random_generator.randint(len(X))])
-        mutate(population, problem, k, 0.5)
-    rule_sets = [to_rule_set(population, problem, k, attributes, "good") for k in range(n_sets)]
+            rule_around_example(population, data_arrays, k, r, data_arrays.X[random_generator.randint(len(X))])
+        mutate(population, data_arrays, k, 0.5)
+    rule_sets = [to_rule_set(population, data_arrays, k, attributes, "good") for k in range(n_sets)]
     return data, rule_sets

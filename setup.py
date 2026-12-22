@@ -22,7 +22,10 @@ if sys.platform == "darwin":
     compile_args = ["-Xpreprocessor", "-fopenmp", "-I" + libomp + "/include"]
     link_args = ["-L" + libomp + "/lib", "-lomp"]
 else:
-    compile_args = ["-fopenmp"]
+    # -march=native – all instructions of the processor that compiles (on epyc: AVX-512, kernel about
+    # 3.5 times faster). Such a .so runs only on the same processor, so on the cluster build it in the job,
+    # on the node that computes: python setup.py build_ext --inplace --force
+    compile_args = ["-fopenmp", "-march=native"]
     link_args = ["-fopenmp"]
 
 extension = Extension(

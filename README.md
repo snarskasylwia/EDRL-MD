@@ -20,7 +20,8 @@ python setup.py build_ext --inplace
 
 The second line builds the OpenMP kernel (`edrl_md/openmp_counting.pyx`) – once, and after every
 change of that file. On macOS install OpenMP first: `brew install libomp`. On Linux gcc supports
-OpenMP out of the box.
+OpenMP out of the box; the kernel is built with `-march=native`, so on a cluster build it on the node
+that computes (`python setup.py build_ext --inplace --force`).
 
 Requires Python 3.10+.
 

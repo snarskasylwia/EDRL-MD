@@ -5,9 +5,8 @@ They need the compiled module (python setup.py build_ext --inplace).
 
 import numpy as np
 
-import edrl_md.openmp_counting as kernel
 from conftest import german_with_missing_values, make_rule
-from edrl_md.evolution import EvolutionData, flatten_population, make_problem, split_rows, to_population
+from edrl_md.evolution import EvolutionData, count_population, make_codes, make_data_arrays, split_rows, to_population
 from edrl_md.rule_set import RuleSet, count_covered
 
 
@@ -16,12 +15,9 @@ def run_kernel(data, rule_sets, n_threads, n_blocks=7, chunk_size=3, masks=None)
 
     Returns a list of pairs [(pos, neg), ...], the coverage masks (rule set × example) and the chunk counters.
     """
-    problem = make_problem(data, n_blocks, chunk_size)
-    population = to_population(rule_sets, problem, max(len(rule_set.rules) for rule_set in rule_sets))
-    arrays = flatten_population(population, problem)
-    pos, neg, masks, counts = kernel.count_pos_neg(problem.X, problem.is_positive, arrays[0], arrays[1], arrays[2],
-                                                   problem.value_offset, arrays[3], problem.block_first_chunk,
-                                                   problem.chunk_start, n_threads, masks)
+    data_arrays = make_data_arrays(data, n_blocks, chunk_size)
+    population = to_population(rule_sets, data_arrays, max(len(rule_set.rules) for rule_set in rule_sets))
+    pos, neg, masks, counts = count_population(population, data_arrays, n_threads, masks)
     return list(zip(pos.tolist(), neg.tolist())), masks, counts
 
 
@@ -49,12 +45,12 @@ def test_kernel_matches_rule_sets_with_missing_values():
 def test_chunk_counts_match_coverage_for_any_number_of_threads():
     # pos and neg in each chunk = coverage of the examples of the chunk; the same with 1 and 4 threads.
     data, rule_sets = german_with_missing_values(50)
-    problem = make_problem(data, 7, 3)
+    data_arrays = make_data_arrays(data, 7, 3)
     _, masks, counts = run_kernel(data, rule_sets, 1)
     assert np.array_equal(run_kernel(data, rule_sets, 4)[2], counts)
-    is_positive = problem.is_positive.astype(bool)
-    for c in range(len(problem.chunk_start) - 1):
-        rows = slice(problem.chunk_start[c], problem.chunk_start[c + 1])
+    is_positive = data_arrays.is_positive.astype(bool)
+    for c in range(len(data_arrays.chunk_start) - 1):
+        rows = slice(data_arrays.chunk_start[c], data_arrays.chunk_start[c + 1])
         for s in range(len(rule_sets)):
             covered = masks[s, rows].astype(bool)
             assert counts[c, 2 * s] == np.sum(covered & is_positive[rows])
@@ -72,6 +68,30 @@ def test_reused_masks_array_gives_the_same_result():
         assert counts == expected[0]
         assert np.array_equal(masks, expected[1])
         assert np.array_equal(chunk_counts, expected[2])
+
+
+def test_codes_give_the_same_comparisons_as_thresholds():
+    # "threshold a < value < threshold b" must equal "2a < code < 2b" – also for a value equal to a threshold.
+    thresholds = np.array([[-np.inf, 18.0, 54.0, np.inf]])
+    values = np.array([6, 48, 18, 54, 60, 18.0000001, np.nan])
+    codes = make_codes(values.reshape(-1, 1), thresholds, np.array([4]), np.array([-1]))
+    assert codes.dtype == np.uint16
+    assert codes[0].tolist() == [1, 3, 2, 4, 5, 3, 65535]
+    for a in range(4):
+        for b in range(4):
+            expected = (thresholds[0, a] < values[:-1]) & (values[:-1] < thresholds[0, b])
+            assert np.array_equal((codes[0, :-1] > 2 * a) & (codes[0, :-1] < 2 * b), expected)
+
+
+def test_wide_codes_give_the_same_result():
+    # 4-byte codes (columns with very many thresholds) – the same function, the second data type.
+    data, rule_sets = german_with_missing_values(50)
+    data_arrays = make_data_arrays(data, 7, 3)
+    wide = np.where(data_arrays.codes == 65535, 2 ** 32 - 1, data_arrays.codes.astype(np.int64)).astype(np.uint32)
+    population = to_population(rule_sets, data_arrays, 3)
+    for result, expected in zip(count_population(population, data_arrays._replace(codes=wide), 2),
+                                count_population(population, data_arrays, 2)):
+        assert np.array_equal(result, expected)
 
 
 def test_chunks_cover_blocks_without_gaps():
